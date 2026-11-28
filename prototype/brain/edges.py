@@ -22,7 +22,7 @@ import numpy as np
 ANGLES = (0.0, np.pi / 4, np.pi / 2, 3 * np.pi / 4)
 EDGE_GROUPS = tuple(f"A.E{i}" for i in range(len(ANGLES)))
 POOLED_GROUPS = tuple(f"V4.P{i}" for i in range(len(ANGLES)))   # large-field pooled edge energy (note 91)
-FINE_GROUPS = tuple(f"A.F{i}" for i in range(len(ANGLES)))     # a finer edge scale, retinas of 64+ (note 101)
+FINE_GROUPS = tuple(f"A.F{i}" for i in range(len(ANGLES)))     # a finer edge scale, retinas above 32 (note 103)
 BASE = 32            # the edge filters are defined on a 32-cell map: their size is fixed in the visual field
 POOL_SIGMA = 0.25    # pooling radius, in field units (map coordinates)
 POOL_GAIN = 6.0
@@ -205,7 +205,7 @@ def add_edges(spec):
     from vision import FINE, MID
     spec.groups += [Group(k, None, 1, "A", grid=MID) for k in EDGE_GROUPS]
     spec.inputs = spec.inputs + list(EDGE_GROUPS)
-    fine = FINE >= 2 * BASE and os.environ.get("VISION_FINE_EDGES", "1") == "1"
+    fine = FINE > BASE and os.environ.get("VISION_FINE_EDGES", "1") == "1"
     if fine:   # a finer edge scale for a sharper retina (note 101)
         spec.groups += [Group(k, None, 1, "A", grid=MID) for k in FINE_GROUPS]
         spec.inputs = spec.inputs + list(FINE_GROUPS)

@@ -18,3 +18,5 @@ REGISTRY["detour"] = DetourGame
 REGISTRY["revaluation"] = RevaluationGame
 from .crafting_games import CraftingGame  # noqa: E402
 REGISTRY["crafting"] = CraftingGame
+from .detail_games import DetailGame  # noqa: E402
+REGISTRY["detail"] = DetailGame

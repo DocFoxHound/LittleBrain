@@ -166,6 +166,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 93. [Crafting, first attempt](notes/100-crafting-first-attempt.md): goals and a world model on what is seen; not yet working (the visual state code is too blurry)
 94. [The visual system sized by a resolution target](notes/101-vision-sized-by-resolution.md): VISION_TARGET (720p, 4K, ...), vision exempt from the human proportions, a foveated eye that handles 720p frames
 95. [Goals and routines: crafting solved](notes/102-goals-and-routines.md): 4-step chain 1.00 on 3 seeds, practised decisions ~17 → ~11 brain steps, PFC silenced can't hold the goal
+96. [Does the 720p eye see finer detail?](notes/103-720p-detail.md): yes (detail game 0.37-0.38 vs chance for today's eye); a bigger visual cortex buys nothing measurable yet
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

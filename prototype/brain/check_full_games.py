@@ -35,7 +35,7 @@ def metrics(game, block):
     if game == "poison":
         return dict(eat_rate=mean(e["ate"] for e in block if e["state"] == "berry"),
                     decisions=sum(e["state"] == "berry" for e in block))
-    if game in ("signal", "colour", "motion", "shape", "peripheral"):
+    if game in ("signal", "colour", "motion", "shape", "peripheral", "detail"):
         return dict(accuracy=mean(e["correct"] for e in block))
     if game == "danger":
         groups = {"food_reward": (False, True), "food_miss": (False, False),
