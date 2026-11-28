@@ -286,7 +286,15 @@ class BrainAgent:
             if sensed and self.wm_abstract and not self.wm_moving:
                 # a world model on what is seen (WM_ABSTRACT=1, note 100): the hippocampus maps abstract task spaces as
                 # well as places; the state is the sparse, pattern-separated code of the striatum's visual input
-                phi = self._raw(self.sensory_trace, update=not td)
+                body = getattr(self, "wm_body", {})
+                if "holding" in body and os.environ.get("WM_BODY", "1") == "1":
+                    # ...or, when the body senses what it carries (note 101), a conjunctive code of that: one pattern
+                    # per combination of items held (pattern separation of a clean, low-dimensional sense)
+                    h = [int(v > 0.5) for v in body["holding"]]
+                    phi = np.zeros(2 ** len(h), np.float32)
+                    phi[sum(b_ << i for i, b_ in enumerate(h))] = 1.0
+                else:
+                    phi = self._raw(self.sensory_trace, update=not td)
                 if self.wm_abs is None or self.wm_abs.n != phi.size:
                     from world_model import WorldModel
                     self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,

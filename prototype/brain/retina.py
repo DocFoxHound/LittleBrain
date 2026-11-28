@@ -108,11 +108,39 @@ class Retina:
         return ((img[y0, x0] * (1 - fx) + img[y0, x1] * fx) * (1 - fy)
                 + (img[y1, x0] * (1 - fx) + img[y1, x1] * fx) * fy)
 
-    def _bank(self, img, sigmas):
-        """Blurred copies of img at a few scales; each cell reads the copy nearest its own field size."""
-        levels = np.array([0.0, 0.7, 1.4, 2.8, 5.6, 11.2, 22.4])
+    LEVELS = np.array([0.0, 0.7, 1.4, 2.8, 5.6, 11.2, 22.4])
+    BIG = 256   # pictures larger than this (e.g. 720p game frames) use the foveated path (note 101)
+
+    def _bank(self, img, sigmas, cells=None):
+        """Blurred copies of img at a few scales; each cell reads the copy nearest its own field size.
+        Large pictures (note 101): coarse scales come from an image pyramid (halve, then blur a little), and the
+        fine scales are blurred only over the patch where the fine-field cells are (around the gaze), as a real
+        retina has fine fields only in the fovea. `cells`: the positions (image coordinates) and field sizes."""
+        levels = self.LEVELS
         want = np.unique(np.abs(levels[:, None] - np.concatenate([s.ravel() for s in sigmas])[None]).argmin(0))
-        return levels, {int(i): _blur(img, levels[i]) for i in want}
+        if max(img.shape) <= self.BIG or cells is None:
+            return levels, {int(i): _blur(img, levels[i]) for i in want}
+        pyr = [img]
+        while len(pyr) < 5 and min(pyr[-1].shape) >= 16:
+            a = pyr[-1][: pyr[-1].shape[0] // 2 * 2, : pyr[-1].shape[1] // 2 * 2]
+            pyr.append(0.25 * (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]))
+        out = {}
+        xy, sg = cells
+        h, w = img.shape
+        for i in want:
+            L = levels[i]
+            if L <= 1.4:   # fine fields: full resolution, but only the patch they cover
+                m = np.abs(levels[:, None] - sg[None]).argmin(0) == i
+                if not m.any():
+                    continue
+                pad = 3 * L + 2
+                x0 = int(max(0, np.floor(xy[m, 0].min() * w - pad))); x1 = int(min(w, np.ceil(xy[m, 0].max() * w + pad)))
+                y0 = int(max(0, np.floor(xy[m, 1].min() * h - pad))); y1 = int(min(h, np.ceil(xy[m, 1].max() * h + pad)))
+                out[int(i)] = ("crop", _blur(img[y0:y1, x0:x1], L) if L else img[y0:y1, x0:x1], x0, y0, w, h)
+            else:          # coarse fields: from the pyramid level 2^p, blurred by 1.4 px there (= L px at full size)
+                p = int(min(len(pyr) - 1, round(np.log2(L / 1.4))))
+                out[int(i)] = _blur(pyr[p], L / 2 ** p)
+        return levels, out
 
     def _read(self, bank, xy, sigma):
         levels, imgs = bank
@@ -120,11 +148,19 @@ class Retina:
         out = np.empty(len(xy), np.float32)
         for i in np.unique(idx):
             m = idx == i
-            out[m] = self._sample(imgs[int(i)], xy[m])
+            im = imgs.get(int(i))
+            if isinstance(im, tuple):   # a full-resolution patch: map image coordinates into it
+                _, crop, x0, y0, w, h = im
+                ch, cw = crop.shape
+                pts = np.stack([(xy[m, 0] * w - x0) / cw, (xy[m, 1] * h - y0) / ch], 1)
+                out[m] = self._sample(crop, pts)
+            else:
+                out[m] = self._sample(im, xy[m])
         return out
 
     def __call__(self, image, blank=False):
         """All channels for one frame: {group key: rates}. Keeps the previous frame for transient and motion cells."""
+        frame_id = id(image)   # the caller's frame (before any conversion), for the once-per-frame cache
         image = np.asarray(image, np.float32)
         L, M, S = cones(image)
         shape = L.shape
@@ -134,7 +170,17 @@ class Retina:
         pos = {k: self._where(k, shape) for k in self.geo}
         for k in self.geo:
             sig_all += [pos[k][1], 3 * pos[k][1]]
-        bL, bM, bS, blum = (self._bank(x, sig_all) for x in (L, M, S, lum))
+        cells = None
+        if max(shape) > self.BIG:
+            cells = (np.concatenate([np.concatenate([pos[k][0], pos[k][0]]) for k in self.geo]),
+                     np.concatenate([np.concatenate([pos[k][1], 3 * pos[k][1]]) for k in self.geo]))
+        key = (frame_id, image.shape, tuple(np.round(self.gaze, 6)))
+        if max(shape) > self.BIG and getattr(self, "_cache_key", None) == key:
+            bL, bM, bS, blum = self._cache_banks    # the same frame still on screen: filtered once (note 101)
+        else:
+            bL, bM, bS, blum = (self._bank(x, sig_all, cells) for x in (L, M, S, lum))
+            if max(shape) > self.BIG:
+                self._cache_key, self._cache_banks = key, (bL, bM, bS, blum)
         f = lambda v: np.tanh(GAIN * np.maximum(v, 0) / mean_light).astype(np.float32)
         for k in self.keys:
             xy, s = pos[k]

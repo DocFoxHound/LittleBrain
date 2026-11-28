@@ -22,11 +22,14 @@ import celltypes as C
 from federation import Group, Pooled, Synaptic
 from retina import DS, KONIO, MAGNO, PARVO
 
-FINE = 32     # retina detail channels
+FINE = int(os.environ.get("VISION_FINE", "32"))     # retina detail channels (VISION_FINE: more sensors, note 101)
 # parvo ON, parvo OFF, magno (transient), konio, and four direction-specific relays (note 74)
 DIR_RELAYS = ("TH.D0", "TH.D1", "TH.D2", "TH.D3")
 RELAYS = ("TH.TC", "TH.OFF", "TH.M", "TH.K") + DIR_RELAYS
-MID = 16      # LGN, magno/konio channels, V1 input layers
+MID = int(os.environ.get("VISION_MID", "16"))       # LGN, magno/konio channels, V1 input layers
+if os.environ.get("VISION_TARGET"):                 # or both from a resolution target (vision_scale.py, note 101)
+    from vision_scale import grids as _grids, target as _target
+    FINE, MID = _grids(_target())
 
 
 def _members(v):
@@ -181,6 +184,20 @@ def vision_brain():
         from spatial import add_spatial
         add_spatial(spec)
     spec.synaptic = [_visual_cortex_gains(p) for p in spec.synaptic]
+    if os.environ.get("VISION_TARGET"):
+        # the visual system sized by the resolution target (vision_scale.py, note 101)
+        from vision_scale import scale_v1
+        scale_v1(spec, MID)
+    k = float(os.environ.get("VISION_CELLS", "1"))
+    if k != 1:
+        # Vision exempt from the brain-wide proportions (note 101): more cells per map tile in the visual system only
+        # (the LGN relays and the visual and auditory cortical areas), the rest of the brain unchanged
+        sensory = set(VISUAL_AREAS) | {"TH"}
+        spec.groups = [replace(g, per_tile=max(1, int(round(g.per_tile * k))))
+                       if g.key.split(".")[0] in sensory and g.ctype is not None else g for g in spec.groups]
+    if os.environ.get("VISION_TARGET"):
+        from vision_scale import proportion_areas
+        proportion_areas(spec)
     if any(g.key == "LHb.proj" for g in spec.groups):
         # Worse-than-expected value drives the lateral habenula, which silences dopamine cells through the RMTg
         # (Matsumoto & Hikosaka 2007): harm predicted across steps (plan track N1, note 80)

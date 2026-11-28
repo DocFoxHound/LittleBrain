@@ -177,7 +177,8 @@ def add_edges(spec):
     (feature_wiring)."""
     from dataclasses import replace
     from federation import Group
-    spec.groups += [Group(k, None, 1, "A", grid=16) for k in EDGE_GROUPS]
+    from vision import MID
+    spec.groups += [Group(k, None, 1, "A", grid=MID) for k in EDGE_GROUPS]
     spec.inputs = spec.inputs + list(EDGE_GROUPS)
     import os
     v4_feature = os.environ.get("VISION_V4_FEATURE", "1") == "1"   # default with VISION_L4_REC=0.3 (note 88)

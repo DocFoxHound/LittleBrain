@@ -14,6 +14,7 @@ At ~100,000 neurons almost every addition goes to the cerebellar granule layer (
 neocortex (~19%); every other subregion's human share is below its existing minimum of one 64-cell map per type.
 """
 
+import os
 from collections import defaultdict
 
 def cells_per_tile(g):
@@ -71,8 +72,15 @@ def _catalog_of(spec):
     # The vision brain's extra visual areas share the sensory-cortex budget with V1 and B (note 79)
     extra = {"V2": R.SENSORY_CORTEX, "V4": R.SENSORY_CORTEX, "IT": R.SENSORY_CORTEX, "MT": R.SENSORY_CORTEX}
     entry = {}
+    exempt = None
+    if "RET.on" in spec.inputs and os.environ.get("VISION_EXEMPT", "1") == "1":
+        # the visual system is exempt from the brain-wide proportions: its size follows the resolution target
+        # (vision_scale.py, note 101); the human-proportion budget covers the rest of the brain
+        from vision_scale import is_visual as exempt
     for g in spec.groups:
         if g.key in spec.inputs or g.ctype is None:
+            continue
+        if exempt is not None and exempt(g.key):
             continue
         sub = TERRITORIES.get(territory(g.key)) or extra.get(territory(g.key))
         pct = sum(p for c, p, _, _ in sub.cells if c.name == g.ctype.name) if sub is not None else 0
@@ -106,9 +114,14 @@ def human_sized(spec, n_neurons=100_000):
     cat = _catalog_of(spec)
     cell = {g.key: cells_per_tile(g) for g in spec.groups}
 
+    fixed = set()
+    if "RET.on" in spec.inputs and os.environ.get("VISION_EXEMPT", "1") == "1":
+        from vision_scale import is_visual
+        fixed = {g.key for g in spec.groups if is_visual(g.key)}   # counted on top of n_neurons (note 101)
+
     def size(scale):
         pt = _per_tile(spec, cat, totals, scale)
-        return sum(v * cell[k] for k, v in pt.items() if k not in spec.inputs), pt
+        return sum(v * cell[k] for k, v in pt.items() if k not in spec.inputs and k not in fixed), pt
 
     lo, hi = 0.0, 1e-3
     while size(hi)[0] < n_neurons:
@@ -121,7 +134,9 @@ def human_sized(spec, n_neurons=100_000):
     for g in spec.groups:
         g.per_tile = pt[g.key]
     grown = {k: (before[k] * cell[k], pt[k] * cell[k]) for k in pt if pt[k] != before[k]}
-    report = {"neurons": total, "human_scale": hi, "grown": grown, "assumed": assumed}
+    visual = sum(pt[k] * cell[k] for k in fixed if k not in spec.inputs)
+    report = {"neurons": total + visual, "rest_of_brain": total, "visual": visual, "human_scale": hi, "grown": grown,
+              "assumed": assumed}
     return spec, report
 
 

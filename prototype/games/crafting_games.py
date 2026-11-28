@@ -46,7 +46,11 @@ class CraftingGame(Game):
         self.inv = {k: False for k in ITEMS}
         self.t, self.chain = 0, []
         want = [1.0, 0.0] if self.goal == 0 else [0.0, 1.0]
-        return Observation(self._picture(True), body={"want": want})
+        return Observation(self._picture(True), body={"want": want, "holding": self.holding()})
+
+    def holding(self):
+        """What the character carries, as a body sense (touch / proprioception), besides the picture (note 101)."""
+        return [float(self.inv[k]) for k in ITEMS]
 
     def step(self, action):
         a = self.action_names[int(action)]
@@ -71,4 +75,4 @@ class CraftingGame(Game):
         info = {"episode": self.episode, "goal": self.goal, "outcome": outcome, "done": done, "timeout": timeout,
                 "success": success if done else None, "wrong_tool": made is not None and not success,
                 "steps": self.t if done else None}
-        return Observation(self._picture(False)), reward, done, info
+        return Observation(self._picture(False), body={"holding": self.holding()}), reward, done, info
