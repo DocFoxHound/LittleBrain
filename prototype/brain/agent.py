@@ -222,7 +222,12 @@ class BrainAgent:
         td = self.td_gamma > 0 and self.timed and "TH.core" in self.b.g
         cue_at = self.look - 4   # the value signal arrives a few steps before the choice; dopamine is read after it
         cue_da, pre_da = 0.0, 0.0
+        early = os.environ.get("DECIDE_EARLY", "0") == "1"
+        bound = float(os.environ.get("DECIDE_BOUND", "0.5"))
+        stop_at = self.look
         for s in range(self.look):
+            if s >= stop_at:
+                break
             signals = dict(self.body_signals)
             if td and s == cue_at:
                 from striatal_projection import activity, critic_value
@@ -268,6 +273,15 @@ class BrainAgent:
             self._tick("look", image=image, step=s, gaze=tuple(self.eye.gaze) if self.eye is not None else None)
             if s >= self.look - self.read:
                 gpi.append(self._per_channel("GPi"))
+                if early and stop_at == self.look and s + 1 < cue_at and len(gpi) >= 2:
+                    # Deliberation ends once one option is clearly ahead (a decision bound, as in drift-diffusion
+                    # accounts of choice): practised choices, where the plan is clear, take fewer brain steps
+                    # (note 102). The critic's moment and the dopamine read window move up with it
+                    now = -np.mean(gpi, 0) + (self.plan_bonus if self.plan_bonus is not None
+                                              and len(self.plan_bonus) == len(gpi[0]) else 0.0)
+                    top = np.sort(now)
+                    if top[-1] - top[-2] > bound:
+                        cue_at, stop_at = s + 1, s + 5
                 feats.append(np.concatenate([to_host(self.b.g[k].rate) for k in self.value_groups]))
                 if self.eye is not None and "TH.core" in self.b.g:
                     from striatal_projection import activity
@@ -283,7 +297,7 @@ class BrainAgent:
             # activity is too noisy (vision brains only, so older results stay reproducible)
             self.sensory_trace = sum(sensed) / len(sensed) if sensed else activity(self.b)
             self.raw_trace = self.sensory_trace   # before centring (the world model's abstract state is made from this)
-            if sensed and self.wm_abstract and not self.wm_moving:
+            if sensed and self.wm_abstract and not self.wm_moving and not getattr(self, "wm_done", False):
                 # a world model on what is seen (WM_ABSTRACT=1, note 100): the hippocampus maps abstract task spaces as
                 # well as places; the state is the sparse, pattern-separated code of the striatum's visual input
                 body = getattr(self, "wm_body", {})
@@ -340,6 +354,7 @@ class BrainAgent:
                 from association import timing_activity
                 self.timing_trace = timing_activity(self.b)
         self.features = np.mean(feats, 0)
+        self.last_look_steps = min(stop_at, self.look)
         release = -np.mean(gpi, 0)
         if self.plan_bonus is not None and len(self.plan_bonus) == len(release):
             release = release + self.plan_bonus   # the imagined outcomes bias the choice (note 96)
@@ -462,6 +477,21 @@ class BrainAgent:
             self.active_wm = self.wm
             self._wm_step(self.wm, self.place.place_code(), obs.body)
         self.wm_body = obs.body
+        self.wm_done = False
+        if (self.wm_abstract and not self.wm_moving and "holding" in obs.body
+                and os.environ.get("WM_BODY", "1") == "1"):
+            # a body sense of what is carried is known before looking (note 101): plan now, so the plan can end
+            # deliberation early once it is clear (DECIDE_EARLY)
+            h = [int(v > 0.5) for v in obs.body["holding"]]
+            phi = np.zeros(2 ** len(h), np.float32)
+            phi[sum(b_ << i for i, b_ in enumerate(h))] = 1.0
+            if self.wm_abs is None or self.wm_abs.n != phi.size:
+                from world_model import WorldModel
+                self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
+                                         n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+            self.active_wm = self.wm_abs
+            self._wm_step(self.wm_abs, phi, obs.body)
+            self.wm_done = True
         self.hearing = None
         if self.ear is not None:
             import cochlea

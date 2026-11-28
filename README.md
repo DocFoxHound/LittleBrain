@@ -54,7 +54,7 @@ way we do, so it can relate to people on a more genuine level.
    - ⚠️ Brain-level memory scores were a timing artifact (note 26). **2026-11-17:** honest tests added, and cortex area A made reliable (note 28); no memory yet.
 8. Scheduled sleep replays recent sensory activity, consolidates synapses and replaces a small fraction of eligible partners. Longer-term effects of replay and richer dreaming remain open experiments.
 
-**Status (2026-11-22):** working through the [Minecraft plan](notes/78-minecraft-plan.md); phases 0, 2, 3 and N1 done; 1, L1 partly; 5 nearly met; next: phase 4. See [note 86](notes/86-plan-status.md).
+**Status (2026-11-22):** working through the [Minecraft plan](notes/78-minecraft-plan.md); phases 0, 2, 3, 4 and N1 done; 1, L1 partly; 5 nearly met; next: phase 6. See [note 86](notes/86-plan-status.md).
 
 ### New end goal (2026-11-17)
 A tool that plugs this brain into small simulated games, to see how characters learn under different inputs and
@@ -165,6 +165,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 92. [Curiosity, and the world model becomes the default](notes/99-curiosity-and-default.md): revaluation from the first test episode; latent learning on 2 of 3 seeds; phase 3 closed
 93. [Crafting, first attempt](notes/100-crafting-first-attempt.md): goals and a world model on what is seen; not yet working (the visual state code is too blurry)
 94. [The visual system sized by a resolution target](notes/101-vision-sized-by-resolution.md): VISION_TARGET (720p, 4K, ...), vision exempt from the human proportions, a foveated eye that handles 720p frames
+95. [Goals and routines: crafting solved](notes/102-goals-and-routines.md): 4-step chain 1.00 on 3 seeds, practised decisions ~17 → ~11 brain steps, PFC silenced can't hold the goal
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

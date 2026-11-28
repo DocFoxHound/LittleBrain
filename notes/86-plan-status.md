@@ -14,7 +14,7 @@ alongside. The owner chose to finish phases 2 and 5 before starting phase 3.*
 | **2** spatial maps | ✅ done (CA1 open) | 83, 84 | head-direction and grid cells; place cells in the dentate (37-43%) and CA3 (31-35%) on every seed; homing 0.74-0.83 vs 0.14-0.20 silenced; **CA1 has no place cells** (inhibition-dominated; deferred by the owner) |
 | **5** objects anywhere | ◐ nearly met | 82, 85, 87-95 | V1 edge cells built (fixed stage, owner's choice): shape decodable from them at 0.68-0.72; **shape game still at chance (0.27-0.32), bar is ≥ 0.6** |
 | **3** world model and look-ahead | ✅ met | 96-99 | **detour** (3 seeds) and **revaluation** (3 valid seeds, 2-7 trials) met, silenced hippocampus and PFC never switch; latent learning partly (2 of 3 seeds, with curiosity); **the vision default** (`WORLD_MODEL=1`) |
-| **4** goals and routines | ◐ started | 100 | crafting game, goal held in mind, world model on what is seen; success 0.12-0.48 (bar 0.6): the visual state code is too blurry |
+| **4** goals and routines | ✅ met | 100, 102 | crafting chain 1.00 on 3 seeds (with a body sense of what is carried); practised decisions ~17 → ~11 brain steps; PFC silenced picks the tool at chance; opt-in `WM_ABSTRACT=1 DECIDE_EARLY=1` |
 | 6 learning in sleep | not started | | |
 | 7 Minecraft connection | not started | | needs owner decisions (Mojang EULA, account or browser view) |
 | 8 training the template | not started | | |
@@ -85,6 +85,10 @@ Next: phase 3 (world model and look-ahead).
 ## Update (note 99)
 Curiosity (count-based novelty in the look-ahead) added; revaluation now from the first test episode; latent
 learning on 2 of 3 seeds; the world model is the vision default. Phase 3 closed. Next: phase 4 (goals and routines).
+
+## Update (note 102)
+Phase 4 met: the crafting chain on every seed, faster practised decisions, the goal lost without the prefrontal
+cortex. Next per the plan: phase 6 (learning in sleep), with phase 7 (the Minecraft connection) possible in parallel.
 
 ## Open items carried forward
 - **CA1 place cells** (note 84): excitation ~0.015 vs PV inhibition ~1.05; needs CA1's excitation/inhibition rebuilt

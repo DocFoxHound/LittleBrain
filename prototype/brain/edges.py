@@ -15,11 +15,15 @@ and learning starts above it (V2, V4, IT).
 The filters work in the brain's map coordinates, so like V1 they are finer in the fovea (cortical magnification).
 """
 
+import os
+
 import numpy as np
 
 ANGLES = (0.0, np.pi / 4, np.pi / 2, 3 * np.pi / 4)
 EDGE_GROUPS = tuple(f"A.E{i}" for i in range(len(ANGLES)))
 POOLED_GROUPS = tuple(f"V4.P{i}" for i in range(len(ANGLES)))   # large-field pooled edge energy (note 91)
+FINE_GROUPS = tuple(f"A.F{i}" for i in range(len(ANGLES)))     # a finer edge scale, retinas of 64+ (note 101)
+BASE = 32            # the edge filters are defined on a 32-cell map: their size is fixed in the visual field
 POOL_SIGMA = 0.25    # pooling radius, in field units (map coordinates)
 POOL_GAIN = 6.0
 WAVELENGTH = 4.0     # in retina map pixels (32 across the field): ~1/8 of the field
@@ -45,6 +49,19 @@ def _kernels():
 KERNELS = _kernels()
 
 
+def _resample(img, m):
+    """img (n x n) averaged down to m x m (box filter of width n/m, then the box centres): the same field-size scale
+    whatever the retina's resolution (a finer retina once made the edge cells detect texture, note 101)."""
+    n = img.shape[0]
+    if n == m:
+        return img
+    c = np.cumsum(np.cumsum(np.pad(img, ((1, 0), (1, 0))), 0), 1)
+    edges = np.linspace(0, n, m + 1).round().astype(int)
+    lo, hi = edges[:-1], np.maximum(edges[1:], edges[:-1] + 1)
+    s = c[hi][:, hi] - c[lo][:, hi] - c[hi][:, lo] + c[lo][:, lo]
+    return (s / ((hi - lo)[:, None] * (hi - lo)[None, :])).astype(np.float32)
+
+
 def _filter(img, k):
     h, w = img.shape
     p = np.pad(img, 3, mode="edge")
@@ -68,7 +85,9 @@ class EdgeCells:
         self.on_px = np.minimum((on * self.n).astype(int), self.n - 1)
         off = brain.pos["RET.off"]
         self.off_px = np.minimum((off * self.n).astype(int), self.n - 1)
-        self.at = {k: np.minimum((brain.pos[k] * self.n).astype(int), self.n - 1) for k in self.keys}
+        self.fine_keys = [k for k in FINE_GROUPS if k in brain.pos]
+        self.at = {k: np.minimum((brain.pos[k] * BASE).astype(int), BASE - 1) for k in self.keys}
+        self.at.update({k: np.minimum((brain.pos[k] * 2 * BASE).astype(int), 2 * BASE - 1) for k in self.fine_keys})
         # pooled cells: each sums one orientation's edge cells over a wide region around it (Gaussian weights)
         self.pooled = {}
         for i, k in enumerate(POOLED_GROUPS):
@@ -80,20 +99,26 @@ class EdgeCells:
     def __call__(self, channels):
         if not self.ok or "RET.on" not in channels:
             return {}
-        img = np.zeros((self.n, self.n), np.float32)
-        img[self.on_px[:, 1], self.on_px[:, 0]] += channels["RET.on"]
-        img[self.off_px[:, 1], self.off_px[:, 0]] -= channels["RET.off"]
-        energy = []
-        for even, odd in KERNELS:
-            e, o = _filter(img, even), _filter(img, odd)
-            energy.append(np.sqrt(e * e + o * o))
-        energy = np.array(energy)
-        pool = _filter(energy.mean(0), np.full((7, 7), 1 / 49.0))
+        full = np.zeros((self.n, self.n), np.float32)
+        full[self.on_px[:, 1], self.on_px[:, 0]] += channels["RET.on"]
+        full[self.off_px[:, 1], self.off_px[:, 0]] -= channels["RET.off"]
         out = {}
-        for i, k in enumerate(self.keys):
-            xy = self.at[k]
-            v = energy[i][xy[:, 1], xy[:, 0]] / (SEMI + pool[xy[:, 1], xy[:, 0]])
-            out[k] = np.tanh(GAIN * np.maximum(v - 1.0, 0.0)).astype(np.float32)
+        scales = [(self.keys, BASE)] + ([(self.fine_keys, 2 * BASE)] if self.fine_keys else [])
+        for keys, m in scales:
+            mm = min(m, self.n)
+            # a finer retina's response to an edge is a thinner line; averaged down it would fade by n/m, so the
+            # average is scaled back up by that much
+            img = _resample(full, mm) * (self.n / mm)
+            energy = []
+            for even, odd in KERNELS:
+                e, o = _filter(img, even), _filter(img, odd)
+                energy.append(np.sqrt(e * e + o * o))
+            energy = np.array(energy)
+            pool = _filter(energy.mean(0), np.full((7, 7), 1 / 49.0))
+            for i, k in enumerate(keys):
+                xy = np.minimum(self.at[k], img.shape[0] - 1)
+                v = energy[i][xy[:, 1], xy[:, 0]] / (SEMI + pool[xy[:, 1], xy[:, 0]])
+                out[k] = np.tanh(GAIN * np.maximum(v - 1.0, 0.0)).astype(np.float32)
         for k, (e, w) in self.pooled.items():
             if e in out:
                 out[k] = np.tanh(POOL_GAIN * (w @ out[e])).astype(np.float32)
@@ -177,10 +202,13 @@ def add_edges(spec):
     (feature_wiring)."""
     from dataclasses import replace
     from federation import Group
-    from vision import MID
+    from vision import FINE, MID
     spec.groups += [Group(k, None, 1, "A", grid=MID) for k in EDGE_GROUPS]
     spec.inputs = spec.inputs + list(EDGE_GROUPS)
-    import os
+    fine = FINE >= 2 * BASE and os.environ.get("VISION_FINE_EDGES", "1") == "1"
+    if fine:   # a finer edge scale for a sharper retina (note 101)
+        spec.groups += [Group(k, None, 1, "A", grid=MID) for k in FINE_GROUPS]
+        spec.inputs = spec.inputs + list(FINE_GROUPS)
     v4_feature = os.environ.get("VISION_V4_FEATURE", "1") == "1"   # default with VISION_L4_REC=0.3 (note 88)
     syn = []
     for p in spec.synaptic:
@@ -189,7 +217,7 @@ def add_edges(spec):
             if v4_feature and p.dst.startswith("V4"):
                 src = [s_ for s_ in src if s_ != "A.L23"]
                 p = replace(p, spread=max(p.spread, 0.35))
-            p = replace(p, src=src + list(EDGE_GROUPS))
+            p = replace(p, src=src + list(EDGE_GROUPS) + (list(FINE_GROUPS) if fine else []))
         syn.append(p)
     spec.synaptic = syn
     if os.environ.get("VISION_POOLED", "1") == "1":   # default since note 95
