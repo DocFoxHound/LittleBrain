@@ -29,9 +29,12 @@ VISUAL_PROPORTIONS = {"V2": 0.75, "V4": 0.3, "IT": 0.4, "MT": 0.05}
 VISUAL_PREFIXES = ("A", "V2", "V4", "IT", "MT", "SC")
 
 
+DEFAULT_TARGET = "720p"   # the vision brain's default since note 104 (VISION_TARGET=none: the original 32-cell eye)
+
+
 def target():
-    t = os.environ.get("VISION_TARGET", "").strip().lower()
-    if not t:
+    t = os.environ.get("VISION_TARGET", DEFAULT_TARGET).strip().lower()
+    if t in ("", "none", "off"):
         return None
     if t in TARGETS:
         return TARGETS[t]

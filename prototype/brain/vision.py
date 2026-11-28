@@ -27,8 +27,8 @@ FINE = int(os.environ.get("VISION_FINE", "32"))     # retina detail channels (VI
 DIR_RELAYS = ("TH.D0", "TH.D1", "TH.D2", "TH.D3")
 RELAYS = ("TH.TC", "TH.OFF", "TH.M", "TH.K") + DIR_RELAYS
 MID = int(os.environ.get("VISION_MID", "16"))       # LGN, magno/konio channels, V1 input layers
-if os.environ.get("VISION_TARGET"):                 # or both from a resolution target (vision_scale.py, note 101)
-    from vision_scale import grids as _grids, target as _target
+from vision_scale import grids as _grids, target as _target   # or both from a resolution target (note 101)
+if _target() is not None and not os.environ.get("VISION_FINE"):   # default 720p (note 104)
     FINE, MID = _grids(_target())
 
 
@@ -184,8 +184,8 @@ def vision_brain():
         from spatial import add_spatial
         add_spatial(spec)
     spec.synaptic = [_visual_cortex_gains(p) for p in spec.synaptic]
-    if os.environ.get("VISION_TARGET"):
-        # the visual system sized by the resolution target (vision_scale.py, note 101)
+    if _target() is not None:
+        # the visual system sized by the resolution target (vision_scale.py, notes 101, 104)
         from vision_scale import scale_v1
         scale_v1(spec, MID)
     k = float(os.environ.get("VISION_CELLS", "1"))
@@ -195,7 +195,7 @@ def vision_brain():
         sensory = set(VISUAL_AREAS) | {"TH"}
         spec.groups = [replace(g, per_tile=max(1, int(round(g.per_tile * k))))
                        if g.key.split(".")[0] in sensory and g.ctype is not None else g for g in spec.groups]
-    if os.environ.get("VISION_TARGET"):
+    if _target() is not None:
         from vision_scale import proportion_areas
         proportion_areas(spec)
     if any(g.key == "LHb.proj" for g in spec.groups):

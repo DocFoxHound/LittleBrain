@@ -90,6 +90,11 @@ learning on 2 of 3 seeds; the world model is the vision default. Phase 3 closed.
 Phase 4 met: the crafting chain on every seed, faster practised decisions, the goal lost without the prefrontal
 cortex. Next per the plan: phase 6 (learning in sleep), with phase 7 (the Minecraft connection) possible in parallel.
 
+## Update (notes 101-104)
+Vision is sized by a resolution target, exempt from the human proportions; the **720p foveated eye is the vision
+default** (57,984 neurons). It resolves fine detail today's eye can't and costs no other game. Free gaze for games
+recorded as a phase 7 requirement.
+
 ## Open items carried forward
 - **CA1 place cells** (note 84): excitation ~0.015 vs PV inhibition ~1.05; needs CA1's excitation/inhibition rebuilt
   without breaking the memory tests.
