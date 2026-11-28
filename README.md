@@ -163,6 +163,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 90. [Revaluation](notes/97-revaluation.md): the planner switches to the still-wanted food within 1-2 trials; habit and hippocampus-silenced brains don't
 91. [Finishing phase 3](notes/98-phase3-complete.md): third seed, prefrontal lesion (never switches), latent learning not met, no cost in other games, homing perfect
 92. [Curiosity, and the world model becomes the default](notes/99-curiosity-and-default.md): revaluation from the first test episode; latent learning on 2 of 3 seeds; phase 3 closed
+93. [Crafting, first attempt](notes/100-crafting-first-attempt.md): goals and a world model on what is seen; not yet working (the visual state code is too blurry)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

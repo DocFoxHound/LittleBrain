@@ -16,3 +16,5 @@ REGISTRY["homing"] = HomingGame
 from .maze_games import DetourGame, RevaluationGame  # noqa: E402
 REGISTRY["detour"] = DetourGame
 REGISTRY["revaluation"] = RevaluationGame
+from .crafting_games import CraftingGame  # noqa: E402
+REGISTRY["crafting"] = CraftingGame

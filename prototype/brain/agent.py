@@ -57,6 +57,8 @@ class BrainAgent:
         # outcome before the choice and biases the basal ganglia
         self.wm, self.wm_prev, self.wm_phi, self.plan_bonus = None, None, None, None
         self.wm_moving = False   # the world model plans only in worlds where the character moves (note 97)
+        self.wm_abstract = os.environ.get("WM_ABSTRACT", "0") == "1" and self.place is not None
+        self.wm_abs, self.active_wm, self.seed_ = None, None, seed
         if os.environ.get("WORLD_MODEL", "1") == "1" and "MEC.grid" in brain.pos:   # default since note 99
             from world_model import WorldModel
             self.wm = WorldModel(100, n_actions, seed=seed, n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
@@ -103,6 +105,32 @@ class BrainAgent:
         ix = np.minimum((self._px[:, 0] * w).astype(int), w - 1)
         iy = np.minimum((self._px[:, 1] * h).astype(int), h - 1)
         return image[iy, ix].astype(np.float32)
+
+    def _wm_step(self, wm, phi, body):
+        """One step of the world model (notes 96-100): take in what the body wants or is aiming for, learn from the
+        last transition, and look ahead from phi to bias the coming choice."""
+        from world_model import HIPPOCAMPAL
+        # Valuing outcomes by what the body wants, and holding a goal once it has been cued, is the orbitofrontal /
+        # prefrontal part (the brain's PFC group stands in for it): silenced, the planner never takes up wants or goals
+        # and keeps its starting values. A goal cued once is held until another arrives (working memory, note 100)
+        if "want" in body and len(body["want"]) == wm.n_out and "PFC" not in self.b.ablated:
+            want = np.asarray(body["want"], np.float32)
+            changed = not np.allclose(want, wm.want)
+            wm.want = want
+            if changed and not (HIPPOCAMPAL & set(self.b.ablated)):
+                # a change of what is wanted sets off a burst of replay through the model (note 97)
+                wm.dream(int(os.environ.get("WM_REPLAN", "400")))
+        if self.wm_prev is not None and self.learn:
+            p_, a_, r_, o_ = self.wm_prev
+            if p_.shape == phi.shape:
+                wm.observe(p_, a_, r_, phi, o_)
+        self.wm_prev, self.wm_phi = None, phi
+        if not (HIPPOCAMPAL & set(self.b.ablated)):
+            q = wm.q(phi)
+            # The planner always steers. Tried (note 97): scaling it by how much its values differ, and only once
+            # something rewarding was found (WM_GATE=1)
+            gate = (not wm.rewarded) and os.environ.get("WM_GATE", "0") == "1"
+            self.plan_bonus = None if gate else self.wm_beta * (q - q.mean())
 
     def _input_scale(self, like_):
         """What the striatum's centred input is divided by: its running size (note 77), or each input's own running
@@ -254,6 +282,17 @@ class BrainAgent:
             # Eligibility traces integrate presynaptic activity over about a second; a single step of cortical
             # activity is too noisy (vision brains only, so older results stay reproducible)
             self.sensory_trace = sum(sensed) / len(sensed) if sensed else activity(self.b)
+            self.raw_trace = self.sensory_trace   # before centring (the world model's abstract state is made from this)
+            if sensed and self.wm_abstract and not self.wm_moving:
+                # a world model on what is seen (WM_ABSTRACT=1, note 100): the hippocampus maps abstract task spaces as
+                # well as places; the state is the sparse, pattern-separated code of the striatum's visual input
+                phi = self._raw(self.sensory_trace, update=not td)
+                if self.wm_abs is None or self.wm_abs.n != phi.size:
+                    from world_model import WorldModel
+                    self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
+                                             n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                self.active_wm = self.wm_abs
+                self._wm_step(self.wm_abs, phi, getattr(self, "wm_body", {}))
             self.b.cue_online = None
             if sensed:
                 # What is different about this picture from the pictures usually seen: subtract a running average of
@@ -407,33 +446,14 @@ class BrainAgent:
             if getattr(obs, "motion", None):
                 self.wm_moving = True
         self.plan_bonus = None
+        self.active_wm = None
         if self.wm is not None and self.wm_moving:
             # (in a game where the character never moves, the place never changes: the model would only learn which
-            # button pays on average, regardless of the picture, and push toward it)
-            from world_model import HIPPOCAMPAL
-            phi = self.place.place_code()
-            # valuing outcomes by what the body wants now is the orbitofrontal / ventromedial prefrontal part (note 97;
-            # the brain's PFC group stands in for it): silenced, the planner keeps the values it was trained with
-            if "want" in obs.body and len(obs.body["want"]) == self.wm.n_out and "PFC" not in self.b.ablated:
-                want = np.asarray(obs.body["want"], np.float32)
-                changed = not np.allclose(want, self.wm.want)
-                self.wm.want = want   # what the body wants now (note 97)
-                if changed and not (HIPPOCAMPAL & set(self.b.ablated)):
-                    # a change of what is wanted sets off a burst of replay through the model: the predicted future
-                    # outcomes are re-planned under the new wants (replay rises after reward and motivation change;
-                    # successor features otherwise predict only what the old habit led to, note 97)
-                    self.wm.dream(int(os.environ.get("WM_REPLAN", "400")))
-            if self.wm_prev is not None and self.learn:
-                p_, a_, r_, o_ = self.wm_prev
-                self.wm.observe(p_, a_, r_, phi, o_)
-            self.wm_prev, self.wm_phi = None, phi
-            if not (HIPPOCAMPAL & set(self.b.ablated)):
-                q = self.wm.q(phi)
-                # The planner always steers. Tried (note 97): scaling it by how much its values differ (silenced it just
-                # when revaluation needed it) and only once something rewarding was found (WM_GATE=1: the brain then
-                # found the food less often in the first place)
-                gate = (not self.wm.rewarded) and os.environ.get("WM_GATE", "0") == "1"
-                self.plan_bonus = None if gate else self.wm_beta * (q - q.mean())
+            # button pays on average, regardless of the picture, and push toward it; WM_ABSTRACT plans on what is
+            # seen instead, in choose)
+            self.active_wm = self.wm
+            self._wm_step(self.wm, self.place.place_code(), obs.body)
+        self.wm_body = obs.body
         self.hearing = None
         if self.ear is not None:
             import cochlea
@@ -461,12 +481,13 @@ class BrainAgent:
             # An unapplied motor command leaves the observed context in working memory.
             self.b.hold_context = True
         self.last_rpe = self.outcome(retina, action, reward)
-        if self.wm is not None and self.wm_phi is not None and self.learn:
+        wm = getattr(self, "active_wm", None)
+        if wm is not None and self.wm_phi is not None and self.learn:
             o_ = self.last_info.get("outcome")
             if self.last_info.get("timeout"):
                 pass   # a time limit is not where episodes end: don't teach the model that it is (note 97)
             elif self.episode_over or bool(self.last_info.get("done", False)):
-                self.wm.observe(self.wm_phi, action, float(reward), None, o_)
+                wm.observe(self.wm_phi, action, float(reward), None, o_)
             else:
                 self.wm_prev = (self.wm_phi, action, float(reward), o_)
         # remember this turn for the next cue's temporal-difference credit, unless the episode ended here
