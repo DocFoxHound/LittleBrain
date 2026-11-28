@@ -99,6 +99,8 @@ cortex. Next per the plan: phase 6 (learning in sleep), with phase 7 (the Minecr
 - **Signal-game score** (note 87): 0.45-0.49 now vs note 77's 0.83; phase-0 code gives the same, so not a recent
   regression; how note 77 measured it needs checking.
 - **Signal game under the new readout** (note 94): −0.07 on average (seed 0 −0.14).
+- **Free gaze for games** (owner's requirement, plan phase 7): the eye re-centres every turn; it must persist,
+  be steered by learning as well as salience, and be separate from turning the camera.
 - **Statistical word learning** (note 81): a stronger test (more exposure, trial statistics, a belt area).
 
 ## What the game brain is now

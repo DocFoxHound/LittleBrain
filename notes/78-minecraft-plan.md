@@ -106,6 +106,14 @@ recognition regardless of position, and the Minecraft connection itself.
 - **Done when**: the blank brain plays episodes end to end through the bridge, with logged observations, actions and
   outcomes, and the viewer can show it live.
 
+- **Owner's requirement (2026-11-28): the eye must not be slaved to the centre of the screen.** Like a real eye it
+  must be able to look anywhere in the view. Today the fovea re-centres at the start of every turn (`agent.choose`)
+  and saccades go only to the most salient spot (note 76). For Minecraft: (1) the gaze persists across turns;
+  (2) where to look is learned as well as driven by salience: the hotbar, a mob, the crosshair (frontal eye fields /
+  attention, with basal ganglia value); (3) eye movements (where in the frame) are separate from turning the head /
+  camera (mouse look, an action that changes the frame). The 720p eye (notes 101, 103) gives full detail wherever the
+  fovea lands, so this is what makes it useful.
+
 ## Phase 8: training the Minecraft template
 - Curriculum episodes, nightly sleep, checkpoints each night, a fixed **evaluation suite** for v1's four goals (success
   rates on held-out seeded worlds) compared against the blank brain.
