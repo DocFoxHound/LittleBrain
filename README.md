@@ -171,6 +171,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 98. [Learning in sleep: first attempt](notes/105-sleep-replay-attempt.md): reverse sequence replay with TD; no gain over an awake rest (overlapping state codes)
 99. [Eye movements were scrambling vision](notes/106-eye-movements-scramble-vision.md): the same picture looked new every time; off by default (key-door 0.65 → 1.0)
 100. [Learning in sleep works once vision is stable](notes/107-sleep-replay-works.md): replay into the critic speeds learning over an awake rest (seeds 0, 2; seed 1 at ceiling)
+101. [Checking phases 1, 5 and 6](notes/108-phases-1-6-checked.md): phase 1 met (dopamine moves to the chain's start; danger regression fixed), phase 6 met where it can show, phase 5 not met
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

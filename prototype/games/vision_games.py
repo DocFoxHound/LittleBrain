@@ -42,6 +42,7 @@ class ColourGame(Game):
     def step(self, action):
         correct = int(action) == int(self.answer[self.signal])
         info = {"signal": self.signal, "colour": self.names[self.signal], "correct": correct}
+        info["done"] = True   # each turn is a whole trial: an episode ends here (note 108)
         return self.reset(), float(correct), False, info
 
 
@@ -79,6 +80,7 @@ class MotionGame(Game):
     def step(self, action):
         correct = int(action) == int(self.answer[self.signal])
         info = {"signal": self.signal, "direction": self.names[self.signal], "correct": correct}
+        info["done"] = True   # each turn is a whole trial: an episode ends here (note 108)
         return self.reset(), float(correct), False, info
 
 
@@ -115,6 +117,7 @@ class ShapeGame(Game):
     def step(self, action):
         correct = int(action) == int(self.answer[self.signal])
         info = {"signal": self.signal, "shape": self.SHAPES[self.signal], "correct": correct}
+        info["done"] = True   # each turn is a whole trial: an episode ends here (note 108)
         return self.reset(), float(correct), False, info
 
 

@@ -33,4 +33,5 @@ class DangerGame(Game):
             reward = 1.0 if int(action) == int(self.answer[self.signal]) else 0.0
         info = {"signal": self.signal, "danger": bool(self.danger[self.signal]), "hid": hide,
                 "correct": reward > 0 or (self.danger[self.signal] and hide)}
+        info["done"] = True   # each turn is a whole trial: an episode ends here (note 108)
         return self.reset(), reward, False, info
