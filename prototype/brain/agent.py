@@ -77,6 +77,7 @@ class BrainAgent:
         # steps get credit sooner (note 80)
         self.td_lambda = float(os.environ.get("TD_LAMBDA", "0.6"))
         self.td_hist = []     # [sensory trace, motor copy, value code, eligibility] of earlier turns, newest first
+        self.episodes = []    # the recent turns in order, for replay in sleep (note 105)
         self.last_info = {}
         self.last = {}
         # Dopamine from the brain's own dopamine cells if it has them (reward goes in through the US input);
@@ -131,6 +132,43 @@ class BrainAgent:
             # something rewarding was found (WM_GATE=1)
             gate = (not wm.rewarded) and os.environ.get("WM_GATE", "0") == "1"
             self.plan_bonus = None if gate else self.wm_beta * (q - q.mean())
+
+    def sleep_replay(self, passes=3, gain=0.5, actor=None):
+        """Replay the day's episodes in sleep (note 105), each from its end back to its start (reverse replay after
+        reward; Foster & Wilson 2006; Ambrose et al. 2016): each step's temporal-difference error, reward + gamma x
+        the next situation's value - this one's, teaches the critic and the striatum's action values, so value spreads
+        back along a chain offline (the hippocampus-to-striatum replay of rodents; Dyna in machine learning). The
+        world model replays its remembered places too."""
+        from striatal_projection import critic_learn, critic_value, reinforce
+        if not self.episodes:
+            return 0
+        gamma = self.td_gamma or 0.9
+        eps, cur = [], []
+        for e in self.episodes:
+            cur.append(e)
+            if e[4]:
+                eps.append(cur)
+                cur = []
+        if cur:
+            eps.append(cur)
+        n = 0
+        for _ in range(passes):
+            for ep in eps:
+                for i in range(len(ep) - 1, -1, -1):
+                    trace, mot, vt, r, done = ep[i]
+                    v_next = 0.0 if (done or i + 1 >= len(ep)) else float(critic_value(self.b, ep[i + 1][2]))
+                    delta = float(np.clip(r + gamma * v_next - float(critic_value(self.b, vt)), -1.5, 1.5)) * gain
+                    critic_learn(self.b, vt, delta)
+                    if actor if actor is not None else os.environ.get("SLEEP_ACTOR", "1") == "1":
+                        # replaying into the action values too: the situations' codes overlap, so it strengthened the
+                        # step next to the reward and weakened the one before it (note 105); SLEEP_ACTOR=0 replays
+                        # into the critic only, and the next day's dopamine teaches the actions
+                        reinforce(self.b, trace, mot, delta)
+                    n += 1
+        for wm in (self.wm, self.wm_abs):
+            if wm is not None:
+                wm.dream(500)
+        return n
 
     def _input_scale(self, like_):
         """What the striatum's centred input is divided by: its running size (note 77), or each input's own running
@@ -540,6 +578,11 @@ class BrainAgent:
                 decay = self.td_gamma * self.td_lambda
                 self.td_hist = [[a, m, v, e * decay] for a, m, v, e in self.td_hist if e * decay > 0.05]
                 self.td_hist.insert(0, [trace, self._mot(action), vt if vt is not None else trace, 1.0])
+        if self.learn and trace is not None:
+            # an episodic record of the turn (what was sensed, done and got), kept in order for sleep (note 105)
+            self.episodes.append((trace, self._mot(action), vt if vt is not None else trace, float(reward), done))
+            if len(self.episodes) > 400:
+                self.episodes.pop(0)
         self.episode_over = False
         if getattr(self.b, "hold_context", False) and not waiting:
             self.b.hold_context = False

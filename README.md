@@ -168,6 +168,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 95. [Goals and routines: crafting solved](notes/102-goals-and-routines.md): 4-step chain 1.00 on 3 seeds, practised decisions ~17 → ~11 brain steps, PFC silenced can't hold the goal
 96. [Does the 720p eye see finer detail?](notes/103-720p-detail.md): yes (detail game 0.37-0.38 vs chance for today's eye); a bigger visual cortex buys nothing measurable yet
 97. [The 720p eye becomes the vision default](notes/104-720p-default.md): 57,984 neurons; motion and fine detail better, the rest within noise
+98. [Learning in sleep: first attempt](notes/105-sleep-replay-attempt.md): reverse sequence replay with TD; no gain over an awake rest (overlapping state codes)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
