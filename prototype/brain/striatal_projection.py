@@ -47,6 +47,29 @@ def visual_sources(brain):
     return higher or None
 
 
+SEPARATE_CELLS = 1024
+
+
+def separate_on():
+    import os
+    return os.environ.get("STRIATUM_SEPARATE", "0") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
+
+
+def separated(brain, x, k_frac=0.05):
+    """The pattern-separated code of x: fixed random expansion (made once per brain, saved with it), top 5% fire."""
+    xp = xpof(x)
+    proj = getattr(brain, "sep_proj", None)
+    if proj is None or proj.shape != (SEPARATE_CELLS, x.size):
+        rng = np.random.default_rng(int(getattr(brain, "seed_", 0)) + 7919)
+        proj = brain.sep_proj = xp.asarray(rng.standard_normal((SEPARATE_CELLS, x.size)).astype(np.float32)
+                                           / np.sqrt(x.size))
+    h = proj @ x
+    k = max(1, int(k_frac * SEPARATE_CELLS))
+    code = xp.zeros(SEPARATE_CELLS, dtype=np.float32)
+    code[xp.argpartition(-h, k)[:k]] = 1.0 / np.sqrt(k)
+    return code
+
+
 def cue_size(brain):
     keys = visual_sources(brain)
     if keys is None:
@@ -54,6 +77,8 @@ def cue_size(brain):
     import os
     n = (sum(_readout_size(brain, k) for k in keys) if os.environ.get("VISION_POOL", "1") == "1"
          else sum(brain.g[k].n for k in keys))
+    if separate_on():
+        n += SEPARATE_CELLS
     return n + (GRID * GRID if route(brain) == "both" else 0)
 
 
@@ -161,6 +186,16 @@ def visual_activity(brain):
         else:
             thalamic_gain = 1.0
         thalamic, cortical = dev[:n] / xp.maximum(size[0], 0.05) * thalamic_gain, xp.concatenate(parts)
+        if separate_on():
+            # a pattern-separated copy of the cortical input (note 106): expanded through fixed random weights onto
+            # SEPARATE_CELLS cells, of which only the most active 5% fire, all-or-none, as the dentate gyrus and the
+            # cerebellar granule layer do (Marr 1969; Babadi & Sompolinsky 2014): similar situations get codes that
+            # barely overlap, so what is learned for one does not spread to the others
+            code = separated(brain, cortical)
+            start = n + int(cortical.size)
+            brain._segments.append((start, start + int(code.size)))
+            brain._segment_names.append("separated")
+            cortical = xp.concatenate([cortical, code])
         if route(brain) == "both":
             return xp.concatenate([thalamic, cortical])
         return cortical
@@ -266,7 +301,7 @@ def _territories(brain, size):
     # them at once (note 77)
     names = ["thalamus"] + list(getattr(brain, "_segment_names", [])) + ["context"]
     mt = os.environ.get("STRIATUM_MT_ALONE", "1")   # 1: MT alone; 0: with the rest; both: in both (note 93)
-    alone = ("V4.P", "MEC.grid") + (("MT.L23",) if mt in ("1", "both") else ())
+    alone = ("V4.P", "MEC.grid", "separated") + (("MT.L23",) if mt in ("1", "both") else ())
     own = [i for i, nm in enumerate(names[:len(idx)]) if nm in alone]
     rest = [i for i in range(len(idx)) if i not in own or (mt == "both" and names[i] == "MT.L23")]
     return [np.concatenate([idx[i] for i in rest])] + [idx[i] for i in own]

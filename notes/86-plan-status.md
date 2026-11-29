@@ -95,6 +95,11 @@ Vision is sized by a resolution target, exempt from the human proportions; the *
 default** (57,984 neurons). It resolves fine detail today's eye can't and costs no other game. Free gaze for games
 recorded as a phase 7 requirement.
 
+## Update (note 106)
+Eye movements, as built, made the same picture look new on every presentation (vision in retinal coordinates);
+now off by default (key-door 0.65 → 1.0, signal and detail better). Free gaze for Minecraft needs spatial remapping
+first.
+
 ## Open items carried forward
 - **CA1 place cells** (note 84): excitation ~0.015 vs PV inhibition ~1.05; needs CA1's excitation/inhibition rebuilt
   without breaking the memory tests.

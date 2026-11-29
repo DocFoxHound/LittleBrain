@@ -113,6 +113,12 @@ recognition regardless of position, and the Minecraft connection itself.
   attention, with basal ganglia value); (3) eye movements (where in the frame) are separate from turning the head /
   camera (mouse look, an action that changes the frame). The 720p eye (notes 101, 103) gives full detail wherever the
   fovea lands, so this is what makes it useful.
+  **Found 2026-11-29 (note 106): eye movements as built scramble the brain's view of a static screen** (the same picture
+  correlated ~0 with itself across presentations; with them off 0.96-0.99), because vision is in retinal coordinates
+  and the brain doesn't account for where the eye points. They are now off by default; free gaze needs **spatial
+  remapping** first: knowing the eye's position (efference copy) and representing objects in screen / world coordinates
+  (parietal gain fields, Andersen et al. 1985; remapping, Duhamel et al. 1992), so a saccade doesn't change what the
+  striatum sees.
 
 ## Phase 8: training the Minecraft template
 - Curriculum episodes, nightly sleep, checkpoints each night, a fixed **evaluation suite** for v1's four goals (success

@@ -65,7 +65,7 @@ class BrainAgent:
             self.wm_beta = float(os.environ.get("WM_BETA", "10"))   # strong enough to override the habit (note 96)
         # Eye movements (note 76): with a superior colliculus, the eye fixates the centre at the start of each look,
         # and at `saccade_at` steps jumps to where the colliculus points (VISION_SACCADES=0: eye held still)
-        self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "1") == "1"
+        self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "0") == "1"   # off by default since note 106
         self.saccade_at, self.gaze_log = 6, []
         # Credit across steps (plan phase 1, note 80): with TD_GAMMA > 0 the value of each situation is learned by
         # temporal-difference errors, and the dopamine at the next turn's cue (gamma x its value) also credits the
