@@ -170,6 +170,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 97. [The 720p eye becomes the vision default](notes/104-720p-default.md): 57,984 neurons; motion and fine detail better, the rest within noise
 98. [Learning in sleep: first attempt](notes/105-sleep-replay-attempt.md): reverse sequence replay with TD; no gain over an awake rest (overlapping state codes)
 99. [Eye movements were scrambling vision](notes/106-eye-movements-scramble-vision.md): the same picture looked new every time; off by default (key-door 0.65 → 1.0)
+100. [Learning in sleep works once vision is stable](notes/107-sleep-replay-works.md): replay into the critic speeds learning over an awake rest (seeds 0, 2; seed 1 at ceiling)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

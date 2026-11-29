@@ -15,7 +15,7 @@ alongside. The owner chose to finish phases 2 and 5 before starting phase 3.*
 | **5** objects anywhere | ◐ nearly met | 82, 85, 87-95 | V1 edge cells built (fixed stage, owner's choice): shape decodable from them at 0.68-0.72; **shape game still at chance (0.27-0.32), bar is ≥ 0.6** |
 | **3** world model and look-ahead | ✅ met | 96-99 | **detour** (3 seeds) and **revaluation** (3 valid seeds, 2-7 trials) met, silenced hippocampus and PFC never switch; latent learning partly (2 of 3 seeds, with curiosity); **the vision default** (`WORLD_MODEL=1`) |
 | **4** goals and routines | ✅ met | 100, 102 | crafting chain 1.00 on 3 seeds (with a body sense of what is carried); practised decisions ~17 → ~11 brain steps; PFC silenced picks the tool at chance; opt-in `WM_ABSTRACT=1 DECIDE_EARLY=1` |
-| **6** learning in sleep | ◐ attempted | 105 | reverse sequence replay with TD built; no gain over an awake rest on key-door (overlapping state codes spread the replayed credit) |
+| **6** learning in sleep | ◐ mostly met | 105, 107 | reverse replay into the critic speeds key-door learning over an awake rest on seeds 0 and 2 (seed 1 at ceiling); opt-in `SLEEP_REPLAY=critic` |
 | 7 Minecraft connection | not started | | needs owner decisions (Mojang EULA, account or browser view) |
 | 8 training the template | not started | | |
 | 9 shipping templates | not started | | |

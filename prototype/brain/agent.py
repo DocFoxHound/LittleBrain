@@ -592,6 +592,12 @@ class BrainAgent:
             sleep_every = 64 if "MS.theta" in self.b.g else 0
         if self.learn and (self.sleep_requested or (sleep_every and self.turns_played % sleep_every == 0)):
             self.b.replay_and_sleep()
+            mode = os.environ.get("SLEEP_REPLAY", "0")
+            if mode in ("critic", "full"):
+                # the day's episodes replayed in reverse, teaching the critic (and with "full" the actions too)
+                # (note 107; critic only works best: the next day's dopamine then teaches the actions)
+                self.sleep_replay(passes=10, gain=1.0, actor=(mode == "full"))
+            self.episodes = []
             self.sleep_requested = False
         self.pending = None
         return self.last_rpe
