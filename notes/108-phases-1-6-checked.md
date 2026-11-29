@@ -35,3 +35,15 @@ in a task where it has room to**.
 ## Phase 5: objects anywhere - **not met**
 Shape game, 1,200 turns, seed 0 / 1 / 2: pooled cells read per tile 0.36 / 0.54 / 0.54; by quadrant 0.43 / 0.60 /
 0.52 (bar 0.6 on every seed). Learning curves flat from turn 300.
+
+## TD becomes the default for brains with a retina (note 109 numbering kept here)
+With episode ends marked, TD on loses nothing in the vision games and gains in several (3 seeds, without → with TD):
+key-door 0.12 / 0.24 / 0.54 → 0.73 / 1.00 / 1.00; signal 0.63 / 0.80 / 0.69 → 0.80 / 0.76 / 0.72; motion 0.47 / 0.49 /
+0.57 → 0.55 / 0.48 / 0.58; colour, detail, shape and danger within noise. `TD_GAMMA` now defaults to **0.9** for
+brains with a retina (`agent.BrainAgent`); the reference brain keeps 0 (bit-identical).
+
+## Phase 5 with stable vision (3 seeds)
+Shape decodable (ridge, ±0.06): edge cells 0.67 / 0.72 / 0.75, pooled cells 0.72 / 0.63 / 0.67; V4 L4 0.48 / 0.28 /
+0.40; IT 0.25-0.35. Shape game with the striatum reading only the pooled cells: 0.52 / 0.42 / 0.49 (per tile), 0.51 /
+0.36 / 0.51 (quadrants). The information is there early; V4/IT don't carry it, and the striatum learns ~0.45 from a
+code a batch decoder reads at ~0.7.

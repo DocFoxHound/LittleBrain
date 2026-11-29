@@ -70,7 +70,10 @@ class BrainAgent:
         # Credit across steps (plan phase 1, note 80): with TD_GAMMA > 0 the value of each situation is learned by
         # temporal-difference errors, and the dopamine at the next turn's cue (gamma x its value) also credits the
         # previous action. Opt-in; 0 keeps the one-turn behaviour.
-        self.td_gamma = float(os.environ.get("TD_GAMMA", getattr(brain, "td_gamma", 0.0) or 0.0))
+        # default on (0.9) for brains with a retina since note 109: games now mark their episode ends; the reference
+        # brain (no retina) keeps 0, so its results stay reproducible
+        default_td = 0.9 if "RET.on" in brain.pos else 0.0
+        self.td_gamma = float(os.environ.get("TD_GAMMA", getattr(brain, "td_gamma", None) or default_td))
         self.td_prev, self.v_now, self.cue_dopamine, self.episode_over = None, 0.0, 0.0, False
         self.da_rest = None   # dopamine's resting level: a slow average of its reading over all steps
         # TD(lambda): earlier turns of an episode keep fading eligibility (gamma*lambda per turn), so a chain's first
