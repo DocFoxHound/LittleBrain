@@ -466,6 +466,22 @@ def saccade_target(brain, retina, min_rate=0.15, contrast=3.0):
     `contrast` times the map's mean and above `min_rate` (a saccade is triggered by the burst, not at a fixed time).
     Returns the rate-weighted centre of those cells, converted from map position to a visual-field position through
     the fovea warp, or None."""
+    import os
+    from retina import GAMMA
+    if os.environ.get("SACCADE_READ", "deep") == "sup" and "SC.sup" in brain.g:
+        # the visual burst of the superficial layer, read by vector averaging over the whole active population in
+        # visual-field coordinates (express saccades; Lee, Rohrer & Sparks 1988): note 110. The deep layer's map
+        # does not line up with it (aims 0.14-0.29 off; this lands 0.04 off)
+        from backend import to_host
+        r = np.asarray(to_host(brain.g["SC.sup"].rate), np.float64)
+        top = np.argsort(-r)[: max(1, int(0.02 * r.size))]
+        if r[top].mean() < max(min_rate, contrast * r.mean()):
+            return None
+        c = 2 * brain.pos["SC.sup"] - 1
+        rad = np.minimum(np.linalg.norm(c, axis=1, keepdims=True), 1.0)
+        m = r > 0.3 * r.max()
+        offset = (c[m] * rad[m] ** (GAMMA - 1) * r[m, None]).sum(0) / r[m].sum()
+        return retina.gaze + offset * retina.extent / 2
     r = np.asarray(brain.g["SC.deep"].rate, np.float64)
     top = np.argsort(-r)[: max(1, int(0.02 * r.size))]
     if r[top].mean() < max(min_rate, contrast * r.mean()):

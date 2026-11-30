@@ -67,6 +67,8 @@ class BrainAgent:
         # and at `saccade_at` steps jumps to where the colliculus points (VISION_SACCADES=0: eye held still)
         self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "0") == "1"   # off by default since note 106
         self.saccade_at, self.gaze_log = 6, []
+        # the superficial layer's visual burst is read on the step the picture arrives (note 110)
+        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "deep") == "sup" else 1
         # Credit across steps (plan phase 1, note 80): with TD_GAMMA > 0 the value of each situation is learned by
         # temporal-difference errors, and the dopamine at the next turn's cue (gamma x its value) also credits the
         # previous action. Opt-in; 0 keeps the one-turn behaviour.
@@ -304,7 +306,7 @@ class BrainAgent:
             if td and s >= cue_at:
                 cue_da += self.b.last_dopamine - self.da_rest   # against dopamine's resting level
             self._rest_update()
-            if self.saccades and s >= 1 and not moved and s <= self.saccade_at:
+            if self.saccades and s >= self.saccade_from and not moved and s <= self.saccade_at:
                 from vision import saccade_target
                 target = saccade_target(self.b, self.eye)
                 if target is not None:   # the colliculus bursts: look there (once per look)

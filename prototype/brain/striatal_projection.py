@@ -428,7 +428,13 @@ def reinforce(brain, eligibility, motor, dopamine):
             # the chosen action's weights onto the category territory are the feedback that tags the category cells
             ci = [i for i, ix in enumerate(terr) if len(ix) == CATEGORY_CELLS]
             if ci:
-                fb = (to_host(selected) @ to_host(W[ci[0]])) / sel
+                Wc = to_host(W[ci[0]])
+                fb = (to_host(selected) @ Wc) / sel
+                import os
+                if os.environ.get("IT_CATEGORY_TAG", "chosen") == "contrast":
+                    # tag each cell by how much it favours the chosen action over the average action, so the cells
+                    # learn what tells the actions apart rather than what drives all of them (note 110)
+                    fb = fb - Wc.mean(0)
                 category_learn(brain, np.asarray(fb, np.float32), d)
         return
     # Pre (cue) x post (efference copy) x phasic dopamine. Every represented
