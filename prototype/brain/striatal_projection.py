@@ -48,6 +48,45 @@ def visual_sources(brain):
 
 
 SEPARATE_CELLS = 1024
+import os as _os
+CATEGORY_CELLS = int(_os.environ.get("IT_CATEGORY_CELLS", "32"))
+
+
+def category_on():
+    import os
+    return os.environ.get("IT_CATEGORY", "0") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
+
+
+def category_cells(brain, x):
+    """Activity of the category cells for input x (sigmoid of learned weights); remembers x and h for learning."""
+    xp = xpof(x)
+    W = getattr(brain, "cat_w", None)
+    if W is None or W.shape != (CATEGORY_CELLS, x.size):
+        rng = np.random.default_rng(int(getattr(brain, "seed_", 0)) + 104729)
+        W = brain.cat_w = xp.asarray(rng.standard_normal((CATEGORY_CELLS, x.size)).astype(np.float32)
+                                     * (1.0 / np.sqrt(x.size)))
+    pre = W @ x
+    # each cell's drive scaled by its running spread, so the cells swing between off and on (with the raw drive they
+    # stayed within ~0.03 of half-on, and neither learned nor were listened to; note 109)
+    sd = getattr(brain, "cat_sd", None)
+    sd = xp.abs(pre) + 1e-3 if sd is None or sd.shape != pre.shape else sd + 0.01 * (xp.abs(pre) - sd)
+    brain.cat_sd = sd
+    h = 1.0 / (1.0 + xp.exp(-1.5 * pre / sd))
+    brain._cat_last = (x / sd.mean(), h)
+    c = h - 0.5
+    return (c / (xp.linalg.norm(c) + 1e-6)).astype(np.float32)
+
+
+def category_learn(brain, feedback, delta, lr=None):
+    """AGREL: dW = lr * delta * (feedback from the chosen action * h(1 - h)) x^T, on the look-averaged x, h."""
+    import os
+    trial = getattr(brain, "_cat_trial", None)
+    if trial is None or not hasattr(brain, "cat_w"):
+        return
+    x, h = trial
+    lr = float(os.environ.get("IT_CATEGORY_LR", "0.5")) if lr is None else lr
+    g = feedback * h * (1 - h)
+    brain.cat_w += lr * float(delta) * xpof(x).outer(g, x).astype(np.float32)
 
 
 def separate_on():
@@ -79,6 +118,8 @@ def cue_size(brain):
          else sum(brain.g[k].n for k in keys))
     if separate_on():
         n += SEPARATE_CELLS
+    if category_on() and any(_is_pooled(k) for k in keys):
+        n += CATEGORY_CELLS
     return n + (GRID * GRID if route(brain) == "both" else 0)
 
 
@@ -186,6 +227,19 @@ def visual_activity(brain):
         else:
             thalamic_gain = 1.0
         thalamic, cortical = dev[:n] / xp.maximum(size[0], 0.05) * thalamic_gain, xp.concatenate(parts)
+        if category_on():
+            # reward-shaped category cells (note 109): IT-like cells reading the pooled edge cells, whose input weights
+            # learn from the dopamine error and feedback from the chosen action (attention-gated reinforcement
+            # learning; Roelfsema & van Ooyen 2005), so they come to code the categories the reward depends on
+            pooled_idx = [i for i, nm in enumerate(brain._segment_names) if nm == "V4.P"]
+            if pooled_idx:
+                a_, b_ = brain._segments[1 + pooled_idx[0]]
+                x = dev[a_:b_] / xp.maximum(size[1 + pooled_idx[0]], 0.05)
+                h = category_cells(brain, x) / np.sqrt(len(bounds))   # the same size as the other sources
+                start = n + int(cortical.size)
+                brain._segments.append((start, start + int(h.size)))
+                brain._segment_names.append("category")
+                cortical = xp.concatenate([cortical, h])
         if separate_on():
             # a pattern-separated copy of the cortical input (note 106): expanded through fixed random weights onto
             # SEPARATE_CELLS cells, of which only the most active 5% fire, all-or-none, as the dentate gyrus and the
@@ -301,7 +355,7 @@ def _territories(brain, size):
     # them at once (note 77)
     names = ["thalamus"] + list(getattr(brain, "_segment_names", [])) + ["context"]
     mt = os.environ.get("STRIATUM_MT_ALONE", "1")   # 1: MT alone; 0: with the rest; both: in both (note 93)
-    alone = ("V4.P", "MEC.grid", "separated") + (("MT.L23",) if mt in ("1", "both") else ())
+    alone = ("V4.P", "MEC.grid", "separated", "category") + (("MT.L23",) if mt in ("1", "both") else ())
     own = [i for i, nm in enumerate(names[:len(idx)]) if nm in alone]
     rest = [i for i in range(len(idx)) if i not in own or (mt == "both" and names[i] == "MT.L23")]
     return [np.concatenate([idx[i] for i in rest])] + [idx[i] for i in own]
@@ -335,6 +389,10 @@ def territory_reliability(brain, k):
     agree = st[:, 0] / np.maximum(st[:, 1], 1e-6)
     disagree = st[:, 2] / np.maximum(st[:, 3], 1e-6)
     rel = np.clip(agree - disagree, 0.02, None)
+    import os
+    # TRUST_POWER > 1 lets a clearly more reliable territory dominate the choice rather than be averaged with the
+    # rest (arbitration picks the more reliable controller; Daw, Niv & Dayan 2005; note 109)
+    rel = rel ** float(os.environ.get("TRUST_POWER", "1"))
     return rel / rel.mean()
 
 
@@ -365,6 +423,13 @@ def reinforce(brain, eligibility, motor, dopamine):
             brain.territory_err[i] += 0.05 * ((d - q) ** 2 - brain.territory_err[i])
             W[i] += 0.45 * d * selected[:, None] * x
             xp.clip(W[i], -4.0, 4.0, out=W[i])
+        names = ["thalamus"] + list(getattr(brain, "_segment_names", [])) + ["context"]
+        if category_on() and "category" in names:
+            # the chosen action's weights onto the category territory are the feedback that tags the category cells
+            ci = [i for i, ix in enumerate(terr) if len(ix) == CATEGORY_CELLS]
+            if ci:
+                fb = (to_host(selected) @ to_host(W[ci[0]])) / sel
+                category_learn(brain, np.asarray(fb, np.float32), d)
         return
     # Pre (cue) x post (efference copy) x phasic dopamine. Every represented
     # motor stripe stays addressable when an external game changes action count.

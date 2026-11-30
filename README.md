@@ -172,6 +172,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 99. [Eye movements were scrambling vision](notes/106-eye-movements-scramble-vision.md): the same picture looked new every time; off by default (key-door 0.65 → 1.0)
 100. [Learning in sleep works once vision is stable](notes/107-sleep-replay-works.md): replay into the critic speeds learning over an awake rest (seeds 0, 2; seed 1 at ceiling)
 101. [Checking phases 1, 5 and 6](notes/108-phases-1-6-checked.md): phase 1 met (dopamine moves to the chain's start; danger regression fixed), phase 6 met where it can show, phase 5 not met
+102. [Reward-shaped category cells](notes/109-category-cells.md): shape 0.58-0.63 (was 0.36-0.54), opt-in; phase 5 nearly met
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

@@ -260,6 +260,7 @@ class BrainAgent:
             self.eye.look_at((0.5, 0.5))   # fixate the centre
         x, gpi, feats = self._retina(image), [], []
         sensed = []   # vision brains: the striatum's sensory input integrated over the read window (note 74)
+        cat_seen = []   # the category cells' input and activity over the read window (note 109)
         td = self.td_gamma > 0 and self.timed and "TH.core" in self.b.g
         cue_at = self.look - 4   # the value signal arrives a few steps before the choice; dopamine is read after it
         cue_da, pre_da = 0.0, 0.0
@@ -327,6 +328,8 @@ class BrainAgent:
                 if self.eye is not None and "TH.core" in self.b.g:
                     from striatal_projection import activity
                     sensed.append(activity(self.b))
+                    if getattr(self.b, "_cat_last", None) is not None:
+                        cat_seen.append(self.b._cat_last)
                     # the striatum's drive for this choice is the same integrated, centred input learning uses
                     m = getattr(self.b, "trace_mean", None)
                     avg = sum(sensed) / len(sensed)
@@ -394,6 +397,8 @@ class BrainAgent:
             if hasattr(self.b, "parallel_fiber_ltd"):
                 from association import timing_activity
                 self.timing_trace = timing_activity(self.b)
+        if cat_seen:   # what the category cells learn from: their look-averaged input and activity (note 109)
+            self.b._cat_trial = (sum(c[0] for c in cat_seen) / len(cat_seen), sum(c[1] for c in cat_seen) / len(cat_seen))
         self.features = np.mean(feats, 0)
         self.last_look_steps = min(stop_at, self.look)
         release = -np.mean(gpi, 0)
