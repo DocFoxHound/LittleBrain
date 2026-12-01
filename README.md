@@ -174,6 +174,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 101. [Checking phases 1, 5 and 6](notes/108-phases-1-6-checked.md): phase 1 met (dopamine moves to the chain's start; danger regression fixed), phase 6 met where it can show, phase 5 not met
 102. [Reward-shaped category cells](notes/109-category-cells.md): shape 0.58-0.63 (was 0.36-0.54), opt-in; phase 5 nearly met
 103. [Looking at the object](notes/110-looking-at-the-object.md): the still eye was phase 5's obstacle; accurately aimed saccades (opt-in) give shape 0.72-0.75 but cost key-door, signal and detail
+104. [Learned gaze and planner weight](notes/111-learned-gaze-and-planner-weight.md): learned gaze passes phases 1 and 5 together but slows the 5-step chain (opt-in); planner weight 20 fixes the detour regression from TD
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

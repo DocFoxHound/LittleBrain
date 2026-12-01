@@ -62,13 +62,22 @@ class BrainAgent:
         if os.environ.get("WORLD_MODEL", "1") == "1" and "MEC.grid" in brain.pos:   # default since note 99
             from world_model import WorldModel
             self.wm = WorldModel(100, n_actions, seed=seed, n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
-            self.wm_beta = float(os.environ.get("WM_BETA", "10"))   # strong enough to override the habit (note 96)
+            # strong enough to override the habit (note 96); 20 since TD became the default, which strengthens the habit (note 111)
+            self.wm_beta = float(os.environ.get("WM_BETA", "20"))
         # Eye movements (note 76): with a superior colliculus, the eye fixates the centre at the start of each look,
         # and at `saccade_at` steps jumps to where the colliculus points (VISION_SACCADES=0: eye held still)
         self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "0") == "1"   # off by default since note 106
         self.saccade_at, self.gaze_log = 6, []
         # the superficial layer's visual burst is read on the step the picture arrives (note 110)
         self.saccade_from = 0 if os.environ.get("SACCADE_READ", "deep") == "sup" else 1
+        # learned gaze (note 111): the basal ganglia gate each collicular burst, look there or hold the gaze, and learn
+        # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
+        # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
+        self.saccade_min = float(os.environ.get("SACCADE_MIN", "0"))
+        self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "0") == "1"
+        self.gaze_lr = float(os.environ.get("GAZE_LR", "0.5"))
+        self.gaze_rng = np.random.default_rng(seed + 7919)
+        self.gaze_now, self.gaze_prev, self.gaze_choices = None, None, []
         # Credit across steps (plan phase 1, note 80): with TD_GAMMA > 0 the value of each situation is learned by
         # temporal-difference errors, and the dopamine at the next turn's cue (gamma x its value) also credits the
         # previous action. Opt-in; 0 keeps the one-turn behaviour.
@@ -310,7 +319,12 @@ class BrainAgent:
                 from vision import saccade_target
                 target = saccade_target(self.b, self.eye)
                 if target is not None:   # the colliculus bursts: look there (once per look)
-                    self.eye.look_at(target)
+                    amp = float(np.linalg.norm(np.asarray(target) - self.eye.gaze))
+                    go = amp >= self.saccade_min
+                    if go and self.gaze_learn:
+                        go = self._gaze_gate(target)
+                    if go:
+                        self.eye.look_at(target)
                     moved = True
                 if moved or s == self.saccade_at:
                     self.gaze_log.append(tuple(self.eye.gaze))
@@ -394,6 +408,7 @@ class BrainAgent:
                 for tr_, mot_, vt_, e_ in self.td_hist:       # the previous turn (eligibility 1) and fading earlier ones
                     reinforce(self.b, tr_, mot_, delta * e_)
                     critic_learn(self.b, vt_, delta * e_)
+                self._gaze_teach(self.gaze_prev, self.td_gamma * self.v_now if isinstance(self.gaze_prev, tuple) else delta)
             self.cue_dopamine = cue_da
             self.timing_trace = None
             if hasattr(self.b, "parallel_fiber_ltd"):
@@ -552,6 +567,52 @@ class BrainAgent:
         self.pending = action, retina
         return action
 
+    def _gaze_context(self, target):
+        from striatal_projection import activity
+        x = np.asarray(to_host(activity(self.b)), np.float32)
+        x = x - x.mean()
+        x = x / (np.linalg.norm(x) + 1e-6)
+        off = (np.asarray(target) - self.eye.gaze).astype(np.float32)
+        return np.concatenate([x, 2 * off, [np.linalg.norm(off), 1.0]]).astype(np.float32)
+
+    def _gaze_gate(self, target):
+        """Look at the burst's target or hold the gaze: p(look) = sigmoid(w . context); remembers the choice."""
+        x = self._gaze_context(target)
+        if os.environ.get("GAZE_RULE", "pg") == "value":
+            # value-based gate (note 111): a learned value for holding and for looking in this situation (caudate
+            # action values; Lauwereyns et al. 2002); the better one wins, with some exploration kept
+            q = getattr(self.b, "gaze_q", None)
+            if q is None or q.shape != (2, x.size):
+                q = self.b.gaze_q = np.zeros((2, x.size), np.float32)
+            v = q @ x
+            tau, eps = float(os.environ.get("GAZE_TAU", "0.05")), float(os.environ.get("GAZE_EPS", "0.05"))
+            p = 1.0 / (1.0 + np.exp(-float(np.clip((v[1] - v[0]) / tau, -30, 30))))
+            p = eps + (1 - 2 * eps) * p
+            go = bool(self.gaze_rng.random() < p) if self.learn else p >= 0.5
+            self.gaze_now = ("value", int(go), x)
+            self.gaze_choices.append((go, p))
+            return go
+        w = getattr(self.b, "gaze_w", None)
+        if w is None or w.shape != x.shape:
+            w = self.b.gaze_w = np.zeros_like(x)
+        p = 1.0 / (1.0 + np.exp(-float(w @ x)))
+        go = bool(self.gaze_rng.random() < p) if self.learn else p >= 0.5
+        self.gaze_now = (float(go) - p) * x   # the policy-gradient eligibility of this choice
+        self.gaze_choices.append((go, p))
+        return go
+
+    def _gaze_teach(self, elig, delta, reward=None):
+        if elig is None or not self.learn:
+            return
+        if isinstance(elig, tuple):   # value rule: at the outcome Q -> reward; later + gamma x the next situation's value
+            _, o, x = elig
+            q = self.b.gaze_q
+            err = (float(reward) - float(q[o] @ x)) if reward is not None else float(delta)
+            q[o] += self.gaze_lr * err * x / float(x @ x)
+            return
+        if getattr(self.b, "gaze_w", None) is not None:
+            self.b.gaze_w += self.gaze_lr * float(delta) * elig
+
     def finish_turn(self, reward, info=None, sleep_every=None):
         if self.pending is None:
             raise ValueError("observe before reporting an outcome")
@@ -567,6 +628,10 @@ class BrainAgent:
             # An unapplied motor command leaves the observed context in working memory.
             self.b.hold_context = True
         self.last_rpe = self.outcome(retina, action, reward)
+        if self.gaze_learn:   # the gaze choice is credited with this outcome, and with the next situation's value
+            self._gaze_teach(self.gaze_now, self.last_rpe, reward=reward)
+            done_ = self.episode_over or bool(self.last_info.get("done", False))
+            self.gaze_prev, self.gaze_now = (None if done_ else self.gaze_now), None
         wm = getattr(self, "active_wm", None)
         if wm is not None and self.wm_phi is not None and self.learn:
             o_ = self.last_info.get("outcome")
