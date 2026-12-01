@@ -568,6 +568,11 @@ class BrainAgent:
         return action
 
     def _gaze_context(self, target):
+        if os.environ.get("GAZE_CONTEXT", "full") == "target":
+            # only where the burst points, and a constant: the gate learns fast whether looking pays here, shared
+            # across situations, instead of separately for every picture (note 112)
+            off = (np.asarray(target) - self.eye.gaze).astype(np.float32)
+            return np.array([2 * off[0], 2 * off[1], np.linalg.norm(off), 1.0], np.float32)
         from striatal_projection import activity
         x = np.asarray(to_host(activity(self.b)), np.float32)
         x = x - x.mean()

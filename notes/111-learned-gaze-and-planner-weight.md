@@ -40,3 +40,14 @@ episodes 10-20); every setting tried fails revaluation on one seed, a different 
 weight 10: seed 0), so it is noisy rather than broken. Crafting 1.00 / 1.00 / 1.00, homing 1.00 / 0.98 / 1.00; lesion
 controls still fail (hippocampal formation: detour fed 0.0 ×3; PFC silenced: revaluation 0.0 / 0.4 / 0.0).
 Reference brain bit-identical; tests pass.
+
+## A simpler gate: only where the burst points (`GAZE_CONTEXT=target`, opt-in): worse
+The gate sees only the target's offset and a constant, so it learns per game rather than per picture. Shape 0.67 /
+0.67 / 0.66, signal 0.82 / 0.78 / 0.68, motion 0.57 / 0.52 / 0.60, but key-door 0.71 / 0.93 / **0.32**, peripheral
+0.26-0.30, and the 5-step chain stays slow and unstable (seed 1 with replay 0.57 → 0.45-0.62 over the days).
+
+## Reading
+Every gate tried hits the same wall: the brain does not know where its eye points, so each look-or-hold choice
+changes what one situation looks like, and multi-step learning pays for it. The fix is gaze-aware vision (an efference
+copy of the eye position: parietal gain fields, remapping; Andersen et al. 1985; Duhamel et al. 1992), which note 106
+placed in the Minecraft phase.
