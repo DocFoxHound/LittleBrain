@@ -176,6 +176,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 103. [Looking at the object](notes/110-looking-at-the-object.md): the still eye was phase 5's obstacle; accurately aimed saccades (opt-in) give shape 0.72-0.75 but cost key-door, signal and detail
 104. [Learned gaze and planner weight](notes/111-learned-gaze-and-planner-weight.md): learned gaze passes phases 1 and 5 together but slows the 5-step chain (opt-in); planner weight 20 fixes the detour regression from TD
 105. [Gaze-aware vision and repeated buttons](notes/112-gaze-aware-vision-and-repeated-buttons.md): a spatiotopic map (opt-in); phase 1 fails when a button repeats at consecutive steps (input centring); no centring fixes it and breaks nothing tested
+106. [One default brain passes phases 1-6](notes/113-one-default-brain.md): learned, gaze-aware eye movements, no input centring and per-button baselines become the vision defaults
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

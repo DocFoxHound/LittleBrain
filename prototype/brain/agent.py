@@ -66,17 +66,17 @@ class BrainAgent:
             self.wm_beta = float(os.environ.get("WM_BETA", "20"))
         # Eye movements (note 76): with a superior colliculus, the eye fixates the centre at the start of each look,
         # and at `saccade_at` steps jumps to where the colliculus points (VISION_SACCADES=0: eye held still)
-        self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "0") == "1"   # off by default since note 106
+        self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "1") == "1"   # off in notes 106-112; learned, gaze-aware eye movements by default since note 113
         self.saccade_at, self.gaze_log = 6, []
         # the superficial layer's visual burst is read on the step the picture arrives (note 110)
-        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "deep") == "sup" else 1
+        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "sup") == "sup" else 1
         # learned gaze (note 111): the basal ganglia gate each collicular burst, look there or hold the gaze, and learn
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
-        self.saccade_min = float(os.environ.get("SACCADE_MIN", "0"))
-        self.bias_lr, self.bias_prev = float(os.environ.get("ACTION_BIAS_LR", "0")), None
-        self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "0") == "1"
-        self.gaze_lr = float(os.environ.get("GAZE_LR", "0.5"))
+        self.saccade_min = float(os.environ.get("SACCADE_MIN", "0.1"))
+        self.bias_lr, self.bias_prev = float(os.environ.get("ACTION_BIAS_LR", "0.02" if self.eye is not None else "0")), None
+        self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "1") == "1"
+        self.gaze_lr = float(os.environ.get("GAZE_LR", "0.3"))
         self.gaze_rng = np.random.default_rng(seed + 7919)
         self.gaze_now, self.gaze_prev, self.gaze_choices = None, None, []
         # Credit across steps (plan phase 1, note 80): with TD_GAMMA > 0 the value of each situation is learned by
@@ -400,7 +400,7 @@ class BrainAgent:
                 self.sensory_trace = dev / self._input_scale(dev)
                 # TRACE_MEAN_RATE (note 112): how fast that average follows; at 0.05 (~20 turns) a brain stuck between
                 # two pictures sees them as opposites, so one button cannot be right for both
-                self.b.trace_mean = m + float(os.environ.get("TRACE_MEAN_RATE", "0.05")) * (tr - m)
+                self.b.trace_mean = m + float(os.environ.get("TRACE_MEAN_RATE", "0")) * (tr - m)
                 if not td:
                     self.value_trace = None
             if td and self.learn and self.td_prev is not None:
@@ -603,7 +603,7 @@ class BrainAgent:
     def _gaze_gate(self, target):
         """Look at the burst's target or hold the gaze: p(look) = sigmoid(w . context); remembers the choice."""
         x = self._gaze_context(target)
-        if os.environ.get("GAZE_RULE", "pg") == "value":
+        if os.environ.get("GAZE_RULE", "value") == "value":
             # value-based gate (note 111): a learned value for holding and for looking in this situation (caudate
             # action values; Lauwereyns et al. 2002); the better one wins, with some exploration kept
             q = getattr(self.b, "gaze_q", None)

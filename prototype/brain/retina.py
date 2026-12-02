@@ -217,7 +217,7 @@ class Retina:
         if self.edges.ok:
             out.update(self.edges(out))
         import os
-        if os.environ.get("GAZE_AWARE", "0") == "1" and "RET.on" in out and "RET.off" in out:
+        if os.environ.get("GAZE_AWARE", "1") == "1" and "RET.on" in out and "RET.off" in out:   # default since note 113
             # a spatiotopic map (note 112): each cell's response placed where its field lies on the screen, which the
             # brain knows from a copy of the eye's position (parietal remapping and gain fields; Duhamel, Colby &
             # Goldberg 1992; Andersen et al. 1985), so the same scene gives the same map wherever the eye looks

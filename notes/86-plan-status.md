@@ -8,14 +8,14 @@ alongside. The owner chose to finish phases 2 and 5 before starting phase 3.*
 | step | status | notes | against its "done when" |
 |---|---|---|---|
 | **0** groundwork | ✅ done | 79 | design stamps refuse mismatched saves; vision brain 0.86 s/decision (was 1.98 s) |
-| **1** credit across steps | ◐ met, not robust | 80, 108, 112 | key-door 0.73 / 1.00 / 1.00 (original layouts); dopamine moves to the chain's start; **fails when the same button is right at consecutive steps** (layout 2-2-2: 0.15-0.24; input centring makes the two pictures opposites); no centring (`TRACE_MEAN_RATE=0`) fixes it and breaks nothing tested |
+| **1** credit across steps | ✅ met | 80, 108, 112, 113 | key-door 0.91 / 0.99 / 1.00 (no TD 0.31-0.41, learning off 0.12-0.28), also when a button repeats (0.98-1.00); dopamine moves to the chain's start |
 | **N1** harm across steps | ✅ done | 80 | slow poison avoided on 3 seeds (eat 0.06-0.15 vs 0.27-0.67 without TD); silencing the habenula brings eating back on 2 of 3 seeds |
 | **L1** hearing | ◐ mostly | 81 | ear, MGB, A1; text heard as sound; syllables identified 0.87-1.00 (chance 0.17); statistical word learning only a hint (right direction on 3 seeds, small) |
 | **2** spatial maps | ✅ done (CA1 open) | 83, 84 | head-direction and grid cells; place cells in the dentate (37-43%) and CA3 (31-35%) on every seed; homing 0.74-0.83 vs 0.14-0.20 silenced; **CA1 has no place cells** (inhibition-dominated; deferred by the owner) |
-| **5** objects anywhere | ◐ met with learned gaze (opt-in) | 82, 85, 87-95, 108-111 | accurate, learned saccades (`VISION_SACCADES=1 SACCADE_READ=sup SACCADE_MIN=0.1 GAZE_LEARN=1 GAZE_RULE=value GAZE_LR=0.3`): shape 0.70 / 0.66 / 0.70 with key-door still ≥ 0.6; not default (slows the 5-step chain; phase 6 fails on seed 0); eye still: 0.49-0.55 |
+| **5** objects anywhere | ✅ met | 82, 85, 87-95, 108-113 | shape 0.72 / 0.70 / 0.69 with the default learned, gaze-aware eye movements (note 113) |
 | **3** world model and look-ahead | ✅ met | 96-99 | **detour** (3 seeds) and **revaluation** (3 valid seeds, 2-7 trials) met, silenced hippocampus and PFC never switch; latent learning partly (2 of 3 seeds, with curiosity); **the vision default** (`WORLD_MODEL=1`) |
 | **4** goals and routines | ✅ met | 100, 102 | crafting chain 1.00 on 3 seeds (with a body sense of what is carried); practised decisions ~17 → ~11 brain steps; PFC silenced picks the tool at chance; opt-in `WM_ABSTRACT=1 DECIDE_EARLY=1` |
-| **6** learning in sleep | ✅ met | 105, 107, 108 | reverse replay into the critic speeds key-door learning over an awake rest on seeds 0 and 2 (seed 1 at ceiling); opt-in `SLEEP_REPLAY=critic` |
+| **6** learning in sleep | ✅ met | 105, 107, 108, 113 | reverse replay into the critic beats an awake rest on every seed (5-step chain, day 2: 0.72 vs 0.25, 0.93 vs 0.78, 0.90 vs 0.85); opt-in `SLEEP_REPLAY=critic` |
 | 7 Minecraft connection | not started | | needs owner decisions (Mojang EULA, account or browser view) |
 | 8 training the template | not started | | |
 | 9 shipping templates | not started | | |

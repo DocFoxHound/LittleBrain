@@ -91,7 +91,7 @@ def category_learn(brain, feedback, delta, lr=None):
 
 def screen_on():
     import os
-    return os.environ.get("GAZE_AWARE", "0") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
+    return os.environ.get("GAZE_AWARE", "1") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
 
 
 def separate_on():
