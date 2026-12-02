@@ -89,6 +89,11 @@ def category_learn(brain, feedback, delta, lr=None):
     brain.cat_w += lr * float(delta) * xpof(x).outer(g, x).astype(np.float32)
 
 
+def screen_on():
+    import os
+    return os.environ.get("GAZE_AWARE", "0") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
+
+
 def separate_on():
     import os
     return os.environ.get("STRIATUM_SEPARATE", "0") == "1" and os.environ.get("VISION_SCALE", "source") == "source"
@@ -120,6 +125,9 @@ def cue_size(brain):
         n += SEPARATE_CELLS
     if category_on() and any(_is_pooled(k) for k in keys):
         n += CATEGORY_CELLS
+    if screen_on():
+        g = int(os.environ.get("SCREEN_GRID", "8"))
+        n += 2 * g * g + 2
     return n + (GRID * GRID if route(brain) == "both" else 0)
 
 
@@ -250,6 +258,21 @@ def visual_activity(brain):
             brain._segments.append((start, start + int(code.size)))
             brain._segment_names.append("separated")
             cortical = xp.concatenate([cortical, code])
+        if screen_on() and getattr(brain, "_screen", None) is not None:
+            # the spatiotopic map (note 112), centred on its running mean and scaled like the other sources
+            s = xp.asarray(brain._screen)
+            m = getattr(brain, "screen_mean", None)
+            m = s + 0.0 if m is None or m.shape != s.shape else m + 0.02 * (s - m)
+            brain.screen_mean = m
+            d = s - m
+            sz = getattr(brain, "screen_size", None)
+            sz = float(xp.linalg.norm(d)) + 1e-3 if sz is None else sz + 0.002 * (float(xp.linalg.norm(d)) - sz)
+            brain.screen_size = sz
+            code = (d / max(sz, 0.05) / np.sqrt(len(bounds))).astype(np.float32)
+            start = n + int(cortical.size)
+            brain._segments.append((start, start + int(code.size)))
+            brain._segment_names.append("screen")
+            cortical = xp.concatenate([cortical, code])
         if route(brain) == "both":
             return xp.concatenate([thalamic, cortical])
         return cortical
@@ -355,7 +378,7 @@ def _territories(brain, size):
     # them at once (note 77)
     names = ["thalamus"] + list(getattr(brain, "_segment_names", [])) + ["context"]
     mt = os.environ.get("STRIATUM_MT_ALONE", "1")   # 1: MT alone; 0: with the rest; both: in both (note 93)
-    alone = ("V4.P", "MEC.grid", "separated", "category") + (("MT.L23",) if mt in ("1", "both") else ())
+    alone = ("V4.P", "MEC.grid", "separated", "category", "screen") + (("MT.L23",) if mt in ("1", "both") else ())
     own = [i for i, nm in enumerate(names[:len(idx)]) if nm in alone]
     rest = [i for i in range(len(idx)) if i not in own or (mt == "both" and names[i] == "MT.L23")]
     return [np.concatenate([idx[i] for i in rest])] + [idx[i] for i in own]

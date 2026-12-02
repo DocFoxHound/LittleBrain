@@ -74,6 +74,7 @@ class BrainAgent:
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
         self.saccade_min = float(os.environ.get("SACCADE_MIN", "0"))
+        self.bias_lr, self.bias_prev = float(os.environ.get("ACTION_BIAS_LR", "0")), None
         self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "0") == "1"
         self.gaze_lr = float(os.environ.get("GAZE_LR", "0.5"))
         self.gaze_rng = np.random.default_rng(seed + 7919)
@@ -397,7 +398,9 @@ class BrainAgent:
                     var = dev * dev if var is None or var.shape != dev.shape else var + 0.02 * (dev * dev - var)
                     self.b.trace_var = var
                 self.sensory_trace = dev / self._input_scale(dev)
-                self.b.trace_mean = m + 0.05 * (tr - m)
+                # TRACE_MEAN_RATE (note 112): how fast that average follows; at 0.05 (~20 turns) a brain stuck between
+                # two pictures sees them as opposites, so one button cannot be right for both
+                self.b.trace_mean = m + float(os.environ.get("TRACE_MEAN_RATE", "0.05")) * (tr - m)
                 if not td:
                     self.value_trace = None
             if td and self.learn and self.td_prev is not None:
@@ -409,6 +412,9 @@ class BrainAgent:
                     reinforce(self.b, tr_, mot_, delta * e_)
                     critic_learn(self.b, vt_, delta * e_)
                 self._gaze_teach(self.gaze_prev, self.td_gamma * self.v_now if isinstance(self.gaze_prev, tuple) else delta)
+                if (self.bias_lr > 0 and not self.wm_moving and self.bias_prev is not None
+                        and getattr(self.b, "action_bias", None) is not None):
+                    self.b.action_bias[self.bias_prev] += self.bias_lr * delta
             self.cue_dopamine = cue_da
             self.timing_trace = None
             if hasattr(self.b, "parallel_fiber_ltd"):
@@ -421,6 +427,14 @@ class BrainAgent:
         release = -np.mean(gpi, 0)
         if self.plan_bonus is not None and len(self.plan_bonus) == len(release):
             release = release + self.plan_bonus   # the imagined outcomes bias the choice (note 96)
+        if self.bias_lr > 0 and not self.wm_moving:
+            # (not when the character moves: there the buttons are directions, and the planner chooses them)
+            # each button's learned baseline (note 112): lets one button be right in two situations whose centred
+            # inputs are opposites, which a readout of the centred input alone cannot do
+            bias = getattr(self.b, "action_bias", None)
+            if bias is None or len(bias) != len(release):
+                bias = self.b.action_bias = np.zeros(len(release), np.float32)
+            release = release + bias
         p = np.exp((release - release.max()) / self.temperature)
         p /= p.sum()
         action = int(self.rng.choice(self.n, p=p))
@@ -457,6 +471,12 @@ class BrainAgent:
                 if due and self.td_gamma > 0 and self.timed and "TH.core" in self.b.g:
                     # the outcome is measured against the situation's full value (not gamma-discounted)
                     v = self.v_now
+                    if (os.environ.get("TD_OUTCOME", "now") == "defer" and not self.episode_over
+                            and not bool(self.last_info.get("done", False)) and float(reward) == 0.0):
+                        # a step that only leads on (note 112): what it is worth arrives with the next situation, so
+                        # no dip now, while the button just pressed is still active (the dip taught the brain's own
+                        # synapses to avoid a correct button the next step also needs)
+                        v = 0.0
                     if "LHb.proj" in self.b.g and any(p.id == "aversive value -> LHb" for p in self.b.spec.pooled):
                         signals["value_change"], signals["value_loss"] = max(-v, 0.0), max(v, 0.0)
                     else:
@@ -633,6 +653,10 @@ class BrainAgent:
             # An unapplied motor command leaves the observed context in working memory.
             self.b.hold_context = True
         self.last_rpe = self.outcome(retina, action, reward)
+        if self.bias_lr > 0 and not self.wm_moving and self.learn and getattr(self.b, "action_bias", None) is not None:
+            self.b.action_bias[int(action)] += self.bias_lr * float(self.last_rpe)
+            done_b = self.episode_over or bool(self.last_info.get("done", False))
+            self.bias_prev = None if done_b else int(action)
         if self.gaze_learn:   # the gaze choice is credited with this outcome, and with the next situation's value
             self._gaze_teach(self.gaze_now, self.last_rpe, reward=reward)
             done_ = self.episode_over or bool(self.last_info.get("done", False))

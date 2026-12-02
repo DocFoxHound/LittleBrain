@@ -216,6 +216,20 @@ class Retina:
             out["retina"] = self._sample(lum, xy).astype(np.float32)
         if self.edges.ok:
             out.update(self.edges(out))
+        import os
+        if os.environ.get("GAZE_AWARE", "0") == "1" and "RET.on" in out and "RET.off" in out:
+            # a spatiotopic map (note 112): each cell's response placed where its field lies on the screen, which the
+            # brain knows from a copy of the eye's position (parietal remapping and gain fields; Duhamel, Colby &
+            # Goldberg 1992; Andersen et al. 1985), so the same scene gives the same map wherever the eye looks
+            g = int(os.environ.get("SCREEN_GRID", "8"))
+            maps = []
+            for k in ("RET.on", "RET.off"):
+                xy = np.clip(pos[k][0], 0, 1 - 1e-6)
+                idx = (xy[:, 1] * g).astype(int) * g + (xy[:, 0] * g).astype(int)
+                tot = np.bincount(idx, weights=out[k], minlength=g * g)
+                cnt = np.bincount(idx, minlength=g * g)
+                maps.append(tot / np.maximum(cnt, 1))
+            self.b._screen = np.concatenate(maps + [2 * self.gaze - 1]).astype(np.float32)
         return out
 
 
