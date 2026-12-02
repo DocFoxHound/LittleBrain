@@ -8,7 +8,7 @@ alongside. The owner chose to finish phases 2 and 5 before starting phase 3.*
 | step | status | notes | against its "done when" |
 |---|---|---|---|
 | **0** groundwork | ✅ done | 79 | design stamps refuse mismatched saves; vision brain 0.86 s/decision (was 1.98 s) |
-| **1** credit across steps | ◐ met, not robust | 80, 108, 112 | key-door 0.73 / 1.00 / 1.00 (original layouts); dopamine moves to the chain's start; **fails when the same button is right at consecutive steps** (layout 2-2-2: 0.15-0.24; input centring makes the two pictures opposites); no-centring fixes it but breaks homing |
+| **1** credit across steps | ◐ met, not robust | 80, 108, 112 | key-door 0.73 / 1.00 / 1.00 (original layouts); dopamine moves to the chain's start; **fails when the same button is right at consecutive steps** (layout 2-2-2: 0.15-0.24; input centring makes the two pictures opposites); no centring (`TRACE_MEAN_RATE=0`) fixes it and breaks nothing tested |
 | **N1** harm across steps | ✅ done | 80 | slow poison avoided on 3 seeds (eat 0.06-0.15 vs 0.27-0.67 without TD); silencing the habenula brings eating back on 2 of 3 seeds |
 | **L1** hearing | ◐ mostly | 81 | ear, MGB, A1; text heard as sound; syllables identified 0.87-1.00 (chance 0.17); statistical word learning only a hint (right direction on 3 seeds, small) |
 | **2** spatial maps | ✅ done (CA1 open) | 83, 84 | head-direction and grid cells; place cells in the dentate (37-43%) and CA3 (31-35%) on every seed; homing 0.74-0.83 vs 0.14-0.20 silenced; **CA1 has no place cells** (inhibition-dominated; deferred by the owner) |
