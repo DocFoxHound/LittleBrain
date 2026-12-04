@@ -338,9 +338,15 @@ class Brain:
     # ---------- running ----------
 
     def _pool(self, key):
+        memo = getattr(self, "_pmemo", None)   # within one _channels call each group is pooled once (note 117)
+        if memo is not None and ("p", key) in memo:
+            return memo[("p", key)]
         rate = self.r[self.index[key]]
-        return (np.bincount(self.tile[key], weights=rate, minlength=T) / np.maximum(
+        out = (np.bincount(self.tile[key], weights=rate, minlength=T) / np.maximum(
             np.bincount(self.tile[key], minlength=T), 1)).astype(np.float32)
+        if memo is not None:
+            memo[("p", key)] = out
+        return out
 
     def _K(self, sigma):
         if sigma not in self.kernels:
@@ -456,6 +462,13 @@ class Brain:
         return self.last_arousal
 
     def _channels(self, sig, excitatory):
+        self._pmemo = {}
+        try:
+            return self._channels_(sig, excitatory)
+        finally:
+            self._pmemo = None
+
+    def _channels_(self, sig, excitatory):
         chan = {key: {} for key in self.g}
         for p in self.spec.pooled:
             if p.id in self.ablated:
@@ -484,9 +497,15 @@ class Brain:
         """Mean rate per tile of the group's own map."""
         if key not in self.grid:
             return self._pool(key)
+        memo = getattr(self, "_pmemo", None)
+        if memo is not None and ("f", key) in memo:
+            return memo[("f", key)]
         rate, ft, n = self.r[self.index[key]], self.ftile[key], self.grid[key] ** 2
-        return (np.bincount(ft, weights=rate, minlength=n) / np.maximum(np.bincount(ft, minlength=n), 1)
-                ).astype(np.float32)
+        out = (np.bincount(ft, weights=rate, minlength=n) / np.maximum(np.bincount(ft, minlength=n), 1)
+               ).astype(np.float32)
+        if memo is not None:
+            memo[("f", key)] = out
+        return out
 
     def _Kx(self, gs, gd, sigma):
         """Kernel from a gs x gs map to a gd x gd map. sigma is in 8x8-map tiles (the same physical width on every

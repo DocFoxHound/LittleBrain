@@ -43,3 +43,13 @@ decay the tick after plasticity would come first). Bit-identical: key-door 4 tur
 3 days with sleep. Seconds per decision: 87k 1.05 → **0.98**; 269k 2.37 → **2.29**.
 
 Since the speed plan began: 87k 1.48 → 0.98 s (−34%); 269k 2.81 → 2.29 s (−18%).
+
+## Step 3: each group pooled once per channel-gathering call
+`_channels` averaged each source group per tile again for every pathway reading it (~400 times per step for ~250
+groups); now once per call (`Brain._pmemo`, exact). 87k 0.98 → **0.955** s; 269k 2.29 → **2.20** s.
+
+## What is left
+Per-group cell input sums, rate updates, homeostasis and inhibitory groups (~0.15-0.2 s per decision on the 87k
+brain): fusing them means porting every cell type's special cases (bursts, BAC firing, winners-take-all, plateaus,
+the association targets): large work for ~15-20%. Synaptic input and learning are memory-bound; for big brains the
+lever is fewer bytes per synapse.
