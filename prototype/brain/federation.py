@@ -26,6 +26,8 @@ from backend import like, to_host, xpof
 from cells import ExcitatoryGroup, InhibitoryGroup, ModulatorGroup, make_group
 from lean_neuron import _hash_uniform
 
+FUSED = os.environ.get("FUSED_DRIVE", "1") == "1"   # speed plan S3 (note 117): default (bit-identical to the fast path)
+
 GRID = 8
 CHOICES = 64   # seeded choice: candidates offered per rewiring slot (6 bits stored)
 LOG_MAX = 512  # moments that mattered, kept per day for value-guided rewiring
@@ -382,6 +384,9 @@ class Brain:
                 from striatal_projection import amygdala_input, transmit
                 amygdala_input(self, chan)
                 transmit(self, chan)
+            if phase == 2 and FUSED and backend.fastkernels_enabled() and isinstance(self.r, np.ndarray):
+                import fused   # every lean bank's synaptic input in one parallel call (note 117)
+                fused.for_brain(self).run(self.r, ach)
             for key, grp in self.g.items():
                 if isinstance(grp, ExcitatoryGroup) != (phase == 2):
                     continue
@@ -402,6 +407,9 @@ class Brain:
                 new[key] = self._update(key, grp, chan[key], phase, learn, ach, dopamine, arousal, credit)
                 if phase == 1:
                     self.r[self.index[key]] = new[key]
+        if FUSED:
+            import fused
+            fused.end_step()
         for key, rate in new.items():
             self.r[self.index[key]] = rate
 

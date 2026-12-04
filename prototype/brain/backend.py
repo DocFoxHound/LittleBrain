@@ -73,3 +73,9 @@ def move(obj, device, skip=()):
     for k, v in list(vars(obj).items()):
         if k not in skip:
             setattr(obj, k, conv(v))
+
+
+def fastkernels_enabled():
+    """Whether the compiled fast path is on (checked at call time; tests switch it)."""
+    import fastkernels
+    return fastkernels.ENABLED

@@ -241,6 +241,10 @@ class LeanBank(SynapseBank):
         return np.clip(self.fast, -self.t.w_max, self.t.w_max) + c0
 
     def drive(self, r):
+        import fused
+        pre = fused.precomputed(self, r)   # computed for every bank at once this step (note 117)
+        if pre is not None:
+            return pre
         if _fast_ok(self, r):
             return self._fast_drive(r)
         d, xs = super().drive(r)

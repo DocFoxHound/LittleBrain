@@ -50,6 +50,61 @@ if ENABLED:
                 out[i, b] = acc * np.float32(norm)
 
     @njit(parallel=True, cache=True)
+    def fused_drive(task_bank, task_r0, task_r1, r, nbk, nsk, size_k, syn_off, out_off, d_off, Lk, src, fast, fscale,
+                    def0, d, gain, tmode, tscal, tarr, t_off, has_f, floor, a0, F, qstep, wmax, norm, out, xs):
+        """lean_drive for every packed bank at once (note 117, speed plan S3): one parallel pass over all their cells.
+        The arithmetic per synapse is lean_drive's, in the same order and types, so results are bit-identical. Each
+        bank's settings are read once per cell into locals (read inside the inner loop, they were reloaded for every
+        synapse: the compiler cannot assume them unchanged while out/xs are written). F arrives as float32 (the same
+        values lean_drive casts to), so nothing is allocated per cell. Work is split into tasks of about equal synapse
+        counts (cells differ ~100x in synapses: cortical vs cerebellar granule), so the cores finish together."""
+        for task in prange(task_bank.size):
+          k = task_bank[task]
+          for i in range(task_r0[task], task_r1[task]):
+            nb = nbk[k]
+            ns = nsk[k]
+            L = Lk[k]
+            S = size_k[k]
+            so = syn_off[k]
+            do = d_off[k]
+            to = t_off[k]
+            oo = out_off[k]
+            fs = np.float32(fscale[k])
+            wm = wmax[k]
+            a0k = np.float32(a0[k])
+            qs = np.float32(qstep[k])
+            nk = np.float32(norm[k])
+            tm = tmode[k]
+            ts = tscal[k]
+            hf = has_f[k]
+            for b in range(nb):
+                acc = np.float32(0.0)
+                base = (i * nb + b) * ns
+                for s in range(ns):
+                    loc = base + s
+                    g = so + loc
+                    x = r[src[g]]
+                    xs[g] = x
+                    f = fast[g] * fs
+                    if f > wm:
+                        f = wm
+                    elif f < -wm:
+                        f = -wm
+                    c = np.float32(0.0)
+                    for l in range(L):
+                        c += F[k, l] * np.float32(d[do + l * S + loc])
+                    w = f + (a0k * def0[g] + c * qs)
+                    if hf and w < floor[g]:
+                        w = floor[g]
+                    w = w * gain[g]
+                    if tm == 1:
+                        w = w * ts
+                    elif tm == 2:
+                        w = w * tarr[to + loc]
+                    acc += w * x
+                out[oo + i * nb + b] = acc * nk
+
+    @njit(parallel=True, cache=True)
     def trace(elig, pre, xs, post, decay, offset):
         """In place: elig = elig*decay + xs*(offset+post) ; pre = pre*decay + xs   (SynapseBank.trace)"""
         n, nb, ns = xs.shape
