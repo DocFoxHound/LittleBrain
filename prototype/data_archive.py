@@ -16,7 +16,8 @@ import numpy as np
 
 MAGIC = b"LittleBrain data v1\n"
 MAX_MANIFEST = 16 << 20
-MAX_DATA = 2 << 30
+MAX_DATA = 64 << 30   # still bounded (a file cannot ask for unlimited memory); raised from 2 GiB for brains
+                      # past ~200k neurons (note 114)
 DTYPES = {np.dtype(kind).newbyteorder(order).str for kind in
           ("bool", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64",
            "uint64", "float16", "float32", "float64") for order in ("<", ">")}
