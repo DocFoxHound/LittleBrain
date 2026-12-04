@@ -17,7 +17,7 @@ _feeds _in_ref _log _posx _quiet _ravg _stats _vbar ablated adapt_rate amygdala_
 cem_base clear_context_steps clock da_base device dopamine_group dormant every food_afferents g
 hold_context homeo_rule homeo_skip homeo_speed homeostasis index kernels kwta last_arousal
 last_dopamine lod_frac lod_patience lod_skipped lod_total long_fraction max_scale n_neurons
-n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile
+n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions
 """.split())
 SCHEMA[SynapseBank] = set("""
 ach_suppress branch_open cascade conductance_floor elig fast gain heterosynaptic learn_mask long
@@ -26,7 +26,7 @@ paths pre src t tag thalamic_afferents transmit wave_gate
 SCHEMA[LeanBank] = set("""
 M ach_suppress born branch_open branch_tags conductance_floor d def0 elig fast gain gen grace
 heterosynaptic ids learn_mask long night norm path paths pending pre q qstep reset rng slot src
-t tag thalamic_afferents to_rewire transmit turnover wave_gate
+t tag thalamic_afferents to_rewire transmit turnover wave_gate fast_k
 """.split())
 SCHEMA[ExcitatoryGroup] = set("""
 _spikes _xs adapt_state anorm apical avg_rate basal bnorm branch_gain branch_open branch_trace c temporal_rates post_cue
@@ -47,6 +47,10 @@ c n phase rate
 
 
 def save_brain(path, brain):
+    for grp in brain.g.values():   # apply any deferred fast-weight decay first (note 116)
+        for b in (grp.banks() if hasattr(grp, "banks") else []):
+            if hasattr(b, "_sync_fast"):
+                b._sync_fast()
     data_archive.save(path, brain, SCHEMA, "brain")
 
 

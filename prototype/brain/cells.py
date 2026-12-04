@@ -227,7 +227,15 @@ class LeanBank(SynapseBank):
             p, self.pending = self.pending, 0
             self._linear(_flow_matrix(self.t, p).astype(np.float64))
 
+    def _sync_fast(self):
+        """Apply fast-weight decay deferred by tick (note 116, speed plan S2a)."""
+        k = getattr(self, "fast_k", 0)
+        if k:
+            self.fast *= np.float32(self.t.fast_decay ** k)
+            self.fast_k = 0
+
     def _signed_weights(self):
+        self._sync_fast()
         F = _flow_matrix(self.t, self.pending)[0]
         c0 = float(F @ self.M[:, 0]) * self.def0 + np.tensordot(like(self.d, F), self.d.astype(np.float32), axes=1) * self.qstep
         return np.clip(self.fast, -self.t.w_max, self.t.w_max) + c0
@@ -249,6 +257,7 @@ class LeanBank(SynapseBank):
 
     def modulate(self, plasticity, dopamine, ach, arousal, plateau=None):
         import fastkernels
+        self._sync_fast()
         if not (fastkernels.ENABLED and self.learn_mask is None and self.branch_tags and isinstance(self.fast, np.ndarray)
                 and self.fast.dtype == np.float32 and self.elig.dtype == np.float32
                 and isinstance(plasticity, np.ndarray) and plasticity.dtype == np.float32
@@ -277,7 +286,8 @@ class LeanBank(SynapseBank):
             tr = np.full(self.src.shape, tr, np.float32)
         fl = self.conductance_floor
         has_f = fl is not None
-        lean_drive(r, self.src, self.fast, self.def0, self.d, self.gain,
+        fs = float(np.float32(self.t.fast_decay ** getattr(self, "fast_k", 0)))   # deferred decay (S2a)
+        lean_drive(r, self.src, self.fast, fs, self.def0, self.d, self.gain,
                    tr if has_t else _DUMMY3, has_t, fl if has_f else _DUMMY3, has_f,
                    a0, np.asarray(F, np.float64), float(self.qstep), float(self.t.w_max), float(self.norm), out, xs)
         return out, xs
@@ -291,12 +301,20 @@ class LeanBank(SynapseBank):
         self._set(c)
 
     def tick(self, steps=1):
-        self.fast *= self.t.fast_decay ** steps
+        import fastkernels
+        if fastkernels.ENABLED and os.environ.get("LAZY_DECAY", "1") == "1":
+            # the fast weights decay lazily (note 116, speed plan S2a): counted here, applied when next read or
+            # changed (the drive kernel scales by decay^k; plasticity, sleep and saving catch up first)
+            self.fast_k = getattr(self, "fast_k", 0) + steps
+        else:
+            self._sync_fast()
+            self.fast *= self.t.fast_decay ** steps
         self.pending += steps
         if self.pending >= MAX_PENDING:
             self._catch_up()
 
     def sleep(self):
+        self._sync_fast()
         t = self.t
         tag = self.tag[:, :, None] if self.branch_tags else self.tag
         mattered = (tag >= 0.05) & (np.abs(self.fast) >= 0.05)  # heterosynaptic plasticity nudges every synapse a little
@@ -519,6 +537,8 @@ class ExcitatoryGroup:
         """Purkinje learning (supervised): parallel fibers active together with a climbing-fiber error
         signal are weakened (LTD); active without it, slowly strengthened (LTP)."""
         b, r = self.basal, self.c.rules
+        if hasattr(b, "_sync_fast"):
+            b._sync_fast()
         cf = like(b.elig, cf)[:, None, None] * np.ones_like(b.elig)
         b.fast = np.clip(b.fast + r.lr * self.plasticity[:, None, None] * b.elig * (0.1 * (1 - cf) - cf),
                          -r.fast_range, r.fast_range)

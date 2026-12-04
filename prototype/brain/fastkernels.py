@@ -17,10 +17,11 @@ except ImportError:   # numba missing: everything falls back to numpy
 
 if ENABLED:
     @njit(parallel=True, cache=True)
-    def lean_drive(r, src, fast, def0, d, gain, transmit, has_transmit, floor, has_floor, a0, F, qstep, wmax, norm,
-                   out, xs):
+    def lean_drive(r, src, fast, fast_scale, def0, d, gain, transmit, has_transmit, floor, has_floor, a0, F, qstep, wmax,
+                   norm, out, xs):
         """Branch drive of a lean synapse bank, and the inputs seen (for learning traces).
-        w = clip(fast) + a0 * def0 + qstep * sum_l F[l] * d[l]   (LeanBank._signed_weights)
+        w = clip(fast * fast_scale) + a0 * def0 + qstep * sum_l F[l] * d[l]   (LeanBank._signed_weights; fast_scale =
+        decay^k for decay deferred by LeanBank.tick, note 116)
         w = max(w, floor) ; w *= gain ; w *= transmit             (SynapseBank.weights / drive)
         out[i, b] = norm * sum_s w * r[src]"""
         n, nb, ns = src.shape
@@ -31,7 +32,7 @@ if ENABLED:
                 for s in range(ns):
                     x = r[src[i, b, s]]
                     xs[i, b, s] = x
-                    f = fast[i, b, s]
+                    f = fast[i, b, s] * np.float32(fast_scale)
                     if f > wmax:
                         f = wmax
                     elif f < -wmax:

@@ -74,6 +74,12 @@ class BrainAgent:
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
         self.saccade_min = float(os.environ.get("SACCADE_MIN", "0.1"))
+        if os.environ.get("LOD_FRAC"):
+            # level of detail (note 116, speed plan S2d): a region whose incoming activity falls below this fraction of
+            # its usual level goes dormant (not updated, rates held) until its input returns
+            brain.lod_frac = float(os.environ["LOD_FRAC"])
+            if os.environ.get("LOD_REGIONS"):   # e.g. the sensory areas only: A,V2,V4,IT,MT,TH,SC,AUD
+                brain.lod_regions = set(os.environ["LOD_REGIONS"].split(","))
         self.bias_lr, self.bias_prev = float(os.environ.get("ACTION_BIAS_LR", "0.02" if self.eye is not None else "0")), None
         self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "1") == "1"
         self.gaze_lr = float(os.environ.get("GAZE_LR", "0.3"))
@@ -276,6 +282,8 @@ class BrainAgent:
         td = self.td_gamma > 0 and self.timed and "TH.core" in self.b.g
         cue_at = self.look - 4   # the value signal arrives a few steps before the choice; dopamine is read after it
         cue_da, pre_da = 0.0, 0.0
+        # the decision bound stays opt-in (note 116: practised decisions still took ~19.5 of 20 look steps, and moving
+        # the critic's moment slowed chain learning: 5-step chain day 8 0.62 vs 1.0 by day 3 without it)
         early = os.environ.get("DECIDE_EARLY", "0") == "1"
         bound = float(os.environ.get("DECIDE_BOUND", "0.5"))
         stop_at = self.look

@@ -416,6 +416,18 @@ class Brain:
         if getattr(self.spec, "timed_dopamine", False):
             # A pause has the baseline-to-zero range. A burst has the remaining headroom.
             baseline = g.c.baseline
+            if os.environ.get("DA_TONIC", "0") == "1":
+                # phasic dopamine relative to the cells' own tonic level (note 116): the vision brain's dopamine cells
+                # rest ~0.16 below the nominal baseline, so every synapse got a constant "worse than expected"
+                # signal; bursts and dips are deviations from the running resting rate, small wobbles ignored
+                n = getattr(self, "da_tonic_n", 0) + 1
+                tonic = getattr(self, "da_tonic", None)
+                tonic = rate if tonic is None else tonic + max(0.005, 1.0 / n) * (rate - tonic)
+                self.da_tonic, self.da_tonic_n = tonic, n
+                span = 1.0 - tonic if rate >= tonic else tonic
+                da = float(np.clip((rate - tonic) / max(span, 1e-3), -1., 1.))
+                self.last_dopamine = da if abs(da) > deadzone else 0.0
+                return self.last_dopamine
             span = 1.0 - baseline if rate >= baseline else baseline
             self.last_dopamine = float(np.clip((rate - baseline) / span, -1., 1.))
             return self.last_dopamine
@@ -574,7 +586,10 @@ class Brain:
                     for s_ in (p.src if isinstance(p.src, list) else [p.src]):
                         if s_.split(".")[0] != d.split(".")[0]:
                             self._feeds.setdefault(d.split(".")[0], set()).add(s_)
+        allowed = getattr(self, "lod_regions", None)
         for region, srcs in self._feeds.items():
+            if allowed and region not in allowed:
+                continue   # only these regions may go dormant (LOD_REGIONS, note 116)
             now = float(np.mean([float(self.r[self.index[s_]].mean()) for s_ in srcs]))
             ref = self._in_ref.get(region, now)
             self._in_ref[region] = 0.999 * ref + 0.001 * now

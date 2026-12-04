@@ -160,6 +160,29 @@ class Retina:
 
     def __call__(self, image, blank=False):
         """All channels for one frame: {group key: rates}. Keeps the previous frame for transient and motion cells."""
+        import os
+        # A still picture (note 116): with the same picture and gaze, every channel is a fixed function of the picture,
+        # except the transient and motion cells, which compare with the previous step and are exactly zero from the
+        # second identical step on. So from the third identical step the output equals the second's: reuse it.
+        # (The caller's picture object is held, so a recycled id cannot be mistaken for it.)
+        still = os.environ.get("VISION_CACHE", "1") == "1" and not blank
+        key = (self.gaze[0], self.gaze[1], self.extent)
+        if still and getattr(self, "_still_src", None) is image and self._still_key == key:
+            self._still_n += 1
+            if self._still_n >= 3 and self._still_out is not None:
+                if self._still_screen is not None:
+                    self.b._screen = self._still_screen.copy()
+                return {k: v.copy() for k, v in self._still_out.items()}
+        else:
+            self._still_src, self._still_key, self._still_n, self._still_out = (image if still else None), key, 1, None
+        out = self._compute(image, blank)
+        if still and self._still_n == 2:
+            self._still_out = {k: v.copy() for k, v in out.items()}
+            s = getattr(self.b, "_screen", None)
+            self._still_screen = s.copy() if s is not None else None
+        return out
+
+    def _compute(self, image, blank=False):
         frame_id = id(image)   # the caller's frame (before any conversion), for the once-per-frame cache
         image = np.asarray(image, np.float32)
         L, M, S = cones(image)
