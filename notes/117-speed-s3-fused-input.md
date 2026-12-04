@@ -33,3 +33,13 @@ is memory-bound, not compute-bound, so restructuring alone cannot make it much f
 - fewer bytes per synapse (e.g. 16-bit fast weights, traces and gains; refreshing the long-term weight only when the
   cascade catches up): the lever for big brains, but it changes numerics and needs behaviour checks.
 The plan's ~3-5× estimate for S3 assumed compute-bound work; with memory the limit, ~1.5-2× is more realistic.
+
+## Step 2: traces and plasticity fused too (`FUSED_LEARN`, default on)
+Each group's trace and plasticity touch only its own synapses, so they are deferred to the end of the excitatory phase
+and done for every bank in one parallel pass (`fastkernels.fused_learn`: the trace, then plasticity with the decay
+that was pending at plasticity time applied first). Purkinje banks (their climbing-fibre learning reads traces
+mid-step) and any bank whose plasticity falls back to numpy are flushed first; deferral needs lazy decay (with eager
+decay the tick after plasticity would come first). Bit-identical: key-door 4 turns (all 237 groups, same choices),
+3 days with sleep. Seconds per decision: 87k 1.05 → **0.98**; 269k 2.37 → **2.29**.
+
+Since the speed plan began: 87k 1.48 → 0.98 s (−34%); 269k 2.81 → 2.29 s (−18%).

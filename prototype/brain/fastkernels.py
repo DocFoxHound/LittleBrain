@@ -105,6 +105,96 @@ if ENABLED:
                 out[oo + i * nb + b] = acc * nk
 
     @njit(parallel=True, cache=True)
+    def fused_learn(task_bank, task_r0, task_r1, nbk, nsk, syn_off, out_off, row_off, maxsyn,
+                    do_trace, tdecay, toffset, post, xs, elig, pre,
+                    do_mod, fs, factor, plast, coop, has_open, bo, hetero, has_thal, thal, frange, tscale, fast, tag):
+        """trace (then modulate_lean, with the deferred decay applied first) for every bank with work this step, in one
+        parallel pass (note 117). Per bank and synapse the arithmetic is fastkernels.trace's and modulate_lean's, in
+        the same order and types: bit-identical to calling them bank by bank."""
+        for task in prange(task_bank.size):
+            k = task_bank[task]
+            if not do_trace[k] and not do_mod[k]:
+                continue
+            nb = nbk[k]
+            ns = nsk[k]
+            so = syn_off[k]
+            oo = out_off[k]
+            ro = row_off[k]
+            delta = np.empty(maxsyn, np.float32)
+            for i in range(task_r0[task], task_r1[task]):
+                if do_trace[k]:
+                    p = np.float32(toffset[k]) + post[ro + i]
+                    for b in range(nb):
+                        for s in range(ns):
+                            g = so + (i * nb + b) * ns + s
+                            x = xs[g]
+                            elig[g] = elig[g] * np.float32(tdecay[k]) + x * p
+                            pre[g] = pre[g] * np.float32(tdecay[k]) + x
+                if not do_mod[k]:
+                    continue
+                base = so + i * nb * ns
+                f32 = np.float32(factor[k])
+                for b in range(nb):
+                    for s in range(ns):
+                        delta[b * ns + s] = f32 * plast[ro + i] * elig[base + b * ns + s]
+                if coop[k] != 0.0:
+                    for b in range(nb):
+                        tot = np.float32(0.0)
+                        for s in range(ns):
+                            if elig[base + b * ns + s] > 0.05:
+                                tot += delta[b * ns + s]
+                        for s in range(ns):
+                            if elig[base + b * ns + s] > 0.05:
+                                delta[b * ns + s] += np.float32(coop[k]) * tot
+                if has_open[k]:
+                    for b in range(nb):
+                        for s in range(ns):
+                            delta[b * ns + s] *= bo[oo + i * nb + b]
+                if hetero[k]:
+                    if has_thal[k]:
+                        st = np.float32(0.0)
+                        sc = np.float32(0.0)
+                        nt = 0
+                        for b in range(nb):
+                            for s in range(ns):
+                                if thal[base + b * ns + s]:
+                                    st += delta[b * ns + s]
+                                    nt += 1
+                                else:
+                                    sc += delta[b * ns + s]
+                        mt = st / max(nt, 1)
+                        mc = sc / max(nb * ns - nt, 1)
+                        for b in range(nb):
+                            for s in range(ns):
+                                delta[b * ns + s] -= mt if thal[base + b * ns + s] else mc
+                    else:
+                        m = np.float32(0.0)
+                        for b in range(nb):
+                            for s in range(ns):
+                                m += delta[b * ns + s]
+                        m = m / (nb * ns)
+                        for b in range(nb):
+                            for s in range(ns):
+                                delta[b * ns + s] -= m
+                fsk = np.float32(fs[k])
+                fr = frange[k]
+                for b in range(nb):
+                    mx = np.float32(0.0)
+                    for s in range(ns):
+                        g = base + b * ns + s
+                        f = fast[g] * fsk + delta[b * ns + s]
+                        if f > fr:
+                            f = fr
+                        elif f < -fr:
+                            f = -fr
+                        fast[g] = f
+                        e = elig[g]
+                        if s == 0 or e > mx:
+                            mx = e
+                    tg = tag[oo + i * nb + b] + np.float32(tscale[k]) * mx
+                    tag[oo + i * nb + b] = min(max(tg, np.float32(0.0)), np.float32(1.0))
+
+    @njit(parallel=True, cache=True)
     def trace(elig, pre, xs, post, decay, offset):
         """In place: elig = elig*decay + xs*(offset+post) ; pre = pre*decay + xs   (SynapseBank.trace)"""
         n, nb, ns = xs.shape

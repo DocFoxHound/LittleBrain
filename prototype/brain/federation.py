@@ -409,6 +409,7 @@ class Brain:
                     self.r[self.index[key]] = new[key]
         if FUSED:
             import fused
+            fused.learn_pass()   # every deferred trace and plasticity update of this step at once (note 117)
             fused.end_step()
         for key, rate in new.items():
             self.r[self.index[key]] = rate

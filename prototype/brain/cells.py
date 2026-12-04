@@ -252,6 +252,9 @@ class LeanBank(SynapseBank):
 
     def trace(self, xs, post):
         import fastkernels
+        import fused
+        if fused.defer_trace(self, xs, post):   # done with every other bank at the end of the phase (note 117)
+            return
         if (fastkernels.ENABLED and isinstance(xs, np.ndarray) and xs.dtype == np.float32 and self.elig.dtype == np.float32
                 and self.pre.dtype == np.float32 and isinstance(post, np.ndarray) and post.dtype == np.float32
                 and xs.shape == self.elig.shape):
@@ -261,11 +264,23 @@ class LeanBank(SynapseBank):
 
     def modulate(self, plasticity, dopamine, ach, arousal, plateau=None):
         import fastkernels
+        import fused
+        fast_ok = (fastkernels.ENABLED and self.learn_mask is None and self.branch_tags and isinstance(self.fast, np.ndarray)
+                   and self.fast.dtype == np.float32 and self.elig.dtype == np.float32
+                   and isinstance(plasticity, np.ndarray) and plasticity.dtype == np.float32
+                   and (self.branch_open is None or self.branch_open.dtype == np.float32))
+        if fast_ok:
+            factor = self.t.lr * ach * dopamine * (arousal if self.t.arousal_gated else 1.0)
+            one = None
+            if abs(dopamine) * ach > self.t.oneshot_level and plateau is not None:
+                sign, pl = np.sign(dopamine), plasticity * plateau
+                one = lambda b: 0.3 * sign * b.pre * pl[:, None, None]
+            if fused.defer_modulate(self, plasticity, float(factor), float(self.t.cooperativity or 0.0),
+                                    self.branch_open, float(arousal * abs(dopamine)), one):
+                return   # done with every other bank at the end of the phase (note 117)
+        fused.flush(self)   # this bank's deferred trace first
         self._sync_fast()
-        if not (fastkernels.ENABLED and self.learn_mask is None and self.branch_tags and isinstance(self.fast, np.ndarray)
-                and self.fast.dtype == np.float32 and self.elig.dtype == np.float32
-                and isinstance(plasticity, np.ndarray) and plasticity.dtype == np.float32
-                and (self.branch_open is None or self.branch_open.dtype == np.float32)):
+        if not fast_ok:
             return super().modulate(plasticity, dopamine, ach, arousal, plateau)
         factor = self.t.lr * ach * dopamine * (arousal if self.t.arousal_gated else 1.0)
         bo, th = self.branch_open, self.thalamic_afferents
@@ -541,6 +556,8 @@ class ExcitatoryGroup:
         """Purkinje learning (supervised): parallel fibers active together with a climbing-fiber error
         signal are weakened (LTD); active without it, slowly strengthened (LTP)."""
         b, r = self.basal, self.c.rules
+        import fused
+        fused.flush(b)
         if hasattr(b, "_sync_fast"):
             b._sync_fast()
         cf = like(b.elig, cf)[:, None, None] * np.ones_like(b.elig)

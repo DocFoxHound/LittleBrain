@@ -17,7 +17,8 @@ from packed_neuron import _flow_matrix
 
 ACTIVE = None          # (FusedDrive, r) during a step's excitatory phase
 _REGISTRY = weakref.WeakKeyDictionary()
-FIELDS = ("src", "fast", "def0", "gain")
+FIELDS = ("src", "fast", "def0", "gain", "elig", "pre")
+LEARN = __import__("os").environ.get("FUSED_LEARN", "1") == "1"   # traces and plasticity fused too (note 117)
 
 
 def for_brain(brain):
@@ -36,8 +37,14 @@ def _eligible(b):
 
 class FusedDrive:
     def __init__(self, brain):
-        self.banks = [b for g in brain.g.values() if isinstance(g, ExcitatoryGroup)
-                      for b in (g.basal, g.apical) if b is not None and _eligible(b)]
+        self.banks, self.purkinje = [], set()
+        for g in brain.g.values():
+            if isinstance(g, ExcitatoryGroup):
+                for b in (g.basal, g.apical):
+                    if b is not None and _eligible(b):
+                        self.banks.append(b)
+                        if g.c.family == "purkinje":
+                            self.purkinje.add(id(b))   # its learning reads traces mid-step: never deferred
         K = len(self.banks)
         shp = [b.src.shape for b in self.banks]
         self.size = np.array([n * nb * ns for n, nb, ns in shp], np.int64)
@@ -57,6 +64,18 @@ class FusedDrive:
         self.floor = np.zeros(tot, np.float32)
         self.tarr = np.ones(tot, np.float32)
         self.d = np.empty(totd, np.int8)
+        self.elig = np.empty(tot, np.float32)
+        self.pre = np.empty(tot, np.float32)
+        self.thal = np.zeros(tot, np.bool_)
+        self.tag = np.zeros(int(nout.sum()), np.float32)
+        self.bo = np.ones(int(nout.sum()), np.float32)
+        self.ncell = np.array([s[0] for s in shp], np.int64)
+        self.row_off = np.concatenate([[0], np.cumsum(self.ncell)[:-1]]).astype(np.int64)
+        self.post = np.zeros(int(self.ncell.sum()), np.float32)
+        self.plast = np.zeros(int(self.ncell.sum()), np.float32)
+        self.maxsyn = int((self.nb * self.ns).max()) if K else 1
+        self.index = {}
+        self.jobs = {}
         self.xs = np.empty(tot, np.float32)
         self.out = np.empty(int(nout.sum()), np.float32)
         # tasks of about equal synapse counts, ~16 per core, so the cores finish together (cells differ ~100x)
@@ -108,8 +127,73 @@ class FusedDrive:
                 b.conductance_floor = v
                 self.views[(k, "floor")] = v
         n, nb, _ = shape
+        th = b.thalamic_afferents
+        if everything or th is not self.views.get((k, "thal_src")):
+            self.views[(k, "thal_src")] = th
+            if th is not None:
+                self._view(self.thal, k, shape)[...] = th
+        if b.branch_tags:
+            v = self.views.get((k, "tag"))
+            if everything or b.tag is not v:
+                v = self.out_view(self.tag, k)
+                v[...] = b.tag
+                b.tag = v
+                self.views[(k, "tag")] = v
+        self.index[id(b)] = k
         self.views[id(b)] = (self.out[self.out_off[k]:self.out_off[k] + n * nb].reshape(n, nb),
                              self.xs[self.syn_off[k]:self.syn_off[k] + self.size[k]].reshape(shape))
+
+    def out_view(self, arr, k):
+        n, nb = int(self.ncell[k]), int(self.nb[k])
+        return arr[self.out_off[k]:self.out_off[k] + n * nb].reshape(n, nb)
+
+    def learn_pass(self):
+        """Every deferred trace and plasticity update of this step in one parallel call (note 117)."""
+        if not self.jobs:
+            return
+        K = len(self.banks)
+        do_trace, do_mod = np.zeros(K, np.bool_), np.zeros(K, np.bool_)
+        tdecay, toffset, fs, factor, coop = (np.zeros(K) for _ in range(5))
+        has_open, hetero, has_thal = (np.zeros(K, np.bool_) for _ in range(3))
+        frange, tscale = np.zeros(K), np.zeros(K)
+        for k, job in self.jobs.items():
+            b = self.banks[k]
+            r0, n = self.row_off[k], self.ncell[k]
+            if "post" in job:
+                do_trace[k] = True
+                tdecay[k], toffset[k] = float(b.t.elig_decay), float(b.t.post_offset)
+                self.post[r0:r0 + n] = job["post"]
+            if "mod" in job:
+                plasticity, fac, cp, bo, ts, k_at = job["mod"]
+                do_mod[k] = True
+                factor[k], coop[k], frange[k], tscale[k] = fac, cp, float(b.t.fast_range), ts
+                fs[k] = float(np.float32(b.t.fast_decay ** k_at)) if k_at else 1.0
+                self.plast[r0:r0 + n] = plasticity
+                has_open[k] = bo is not None
+                if bo is not None:
+                    self.out_view(self.bo, k)[...] = bo
+                hetero[k] = bool(b.heterosynaptic)
+                has_thal[k] = b.thalamic_afferents is not None
+        fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
+                                self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post, self.xs,
+                                self.elig, self.pre, do_mod, fs, factor, self.plast, coop, has_open, self.bo, hetero,
+                                has_thal, self.thal, frange, tscale, self.fast, self.tag)
+        for k, job in self.jobs.items():
+            if "mod" in job:
+                b = self.banks[k]
+                b.fast_k = getattr(b, "fast_k", 0) - job["mod"][5]   # the decay ticks that came after plasticity
+                if job.get("oneshot") is not None:
+                    b.oneshot(job["oneshot"](b))
+        self.jobs = {}
+
+    def flush(self, bank):
+        """Run this bank's deferred trace now (before some code reads its traces)."""
+        k = self.index.get(id(bank))
+        job = self.jobs.get(k) if k is not None else None
+        if job and "post" in job:
+            post = job.pop("post")
+            fastkernels.trace(bank.elig, bank.pre, self.views[id(bank)][1], post, float(bank.t.elig_decay),
+                              float(bank.t.post_offset))
 
     def run(self, r, ach):
         """Compute every packed bank's drive from r; make LeanBank.drive(r) return it for this step."""
@@ -145,6 +229,47 @@ class FusedDrive:
                                 tmode, tscal, self.tarr, self.syn_off, self.has_f, self.floor, a0,
                                 F.astype(np.float32), qstep, wmax, norm, self.out, self.xs)
         ACTIVE = (self, r)
+
+
+def defer_trace(bank, xs, post):
+    """Defer this bank's trace to the step's learning pass, if it is packed and xs is its fused input."""
+    a = ACTIVE
+    if a is None or not LEARN:
+        return False
+    fz = a[0]
+    v = fz.views.get(id(bank))
+    if v is None or xs is not v[1] or id(bank) in fz.purkinje or not isinstance(post, np.ndarray) \
+            or post.dtype != np.float32:
+        return False
+    fz.jobs.setdefault(fz.index[id(bank)], {})["post"] = post
+    return True
+
+
+def defer_modulate(bank, plasticity, factor, coop, bo, tag_scale, oneshot):
+    """Defer this bank's plasticity (fast path) to the step's learning pass. Only with lazy decay: with eager decay
+    the tick after plasticity would already have decayed the weights before the deferred update."""
+    a = ACTIVE
+    if a is None or not LEARN or __import__("os").environ.get("LAZY_DECAY", "1") != "1":
+        return False
+    fz = a[0]
+    if id(bank) not in fz.index or id(bank) in fz.purkinje:
+        return False
+    job = fz.jobs.setdefault(fz.index[id(bank)], {})
+    job["mod"] = (plasticity, factor, coop, bo, tag_scale, getattr(bank, "fast_k", 0))
+    job["oneshot"] = oneshot
+    return True
+
+
+def flush(bank):
+    a = ACTIVE
+    if a is not None:
+        a[0].flush(bank)
+
+
+def learn_pass():
+    a = ACTIVE
+    if a is not None:
+        a[0].learn_pass()
 
 
 def precomputed(bank, r):
