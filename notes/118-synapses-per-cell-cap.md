@@ -25,3 +25,11 @@ however big the brain is; cell counts still grow. n = 57,984 = today's default b
 | 5-step chain, sleep replay vs rest, days 2-3 | 0.70, 0.85 vs 0.62, 0.75 | 0.68, 0.95 vs 0.70, 0.97 |
 Both meet every phase bar on this seed; capped is 3× today's neurons at 1.6× today's time (0.955 s). Key-door and
 shape a little lower capped: one seed, not settled.
+
+## Capped big brains (one each; CPU, 4 threads; current code)
+| rest target | neurons | build | build peak RAM | file | RAM running | s/decision | uncapped (note 114, before S1-S3) |
+|---|---|---|---|---|---|---|---|
+| 200,000 | 268,672 | 16.5 min | 4.5 GB | | | 1.50 | 64 min, 2.5 GB, 2.66 s |
+| 400,000 | 468,672 | 32 min | 7.8 GB | 0.40 GB | 2.7 GB | 1.99 | 3 h 08, 4.1 GB, 3.85 s |
+| 1,000,000 | 1,068,672 | 3 h 27 | 18.2 GB | 0.85 GB | 5.1 GB | 4.80 | 15 h 37, 11.1 GB, 9.3 s |
+Behaviour of the capped 400k and 1M brains not yet checked.
