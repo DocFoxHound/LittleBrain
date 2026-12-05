@@ -415,6 +415,11 @@ class ExcitatoryGroup:
             q = suites.Q[lv or 16]
         per_branch = sb
         if suite:
+            ref = os.environ.get("SYN_REF_NEURONS")
+            if ref and brain_neurons:
+                # synapses per cell as in a brain of this size, however big the brain (note 118): a bigger brain grows
+                # its cell count, not each cell's synapse count (synapse traffic dominated big brains' cost)
+                brain_neurons = min(brain_neurons, int(ref))
             total = suites.synapses(ctype, suite, brain_neurons)
             ref = nb * sb + na * sa
             a_total = int(round(total * na * sa / ref)) if na else 0

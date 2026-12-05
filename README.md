@@ -181,6 +181,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 108. [Speed plan](notes/115-speed-plan.md): where a decision's time goes, and three phases to make the brain several times faster
 109. [Speed S0-S2](notes/116-speed-s0-s2.md): benchmark and equivalence tools, an exact vision cache, lazy decay; the brain's dopamine never reaches zero (phasic dopamine opt-in)
 110. [Speed S3, fused input](notes/117-speed-s3-fused-input.md): every bank's synaptic input in one bit-identical parallel call; synaptic input is memory-bound
+111. [Synapses per cell cap](notes/118-synapses-per-cell-cap.md): scaled brains keep today's synapses per cell; the 200k brain 2.17 -> 1.50 s per decision, phases still met
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
