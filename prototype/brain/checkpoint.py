@@ -47,11 +47,14 @@ c n phase rate
 
 
 def save_brain(path, brain):
+    import fused
+    fused.to_host(brain)   # with the GPU: its synapse state to the CPU first (note 120)
     for grp in brain.g.values():   # apply any deferred fast-weight decay first (note 116)
         for b in (grp.banks() if hasattr(grp, "banks") else []):
             if hasattr(b, "_sync_fast"):
                 b._sync_fast()
     data_archive.save(path, brain, SCHEMA, "brain")
+    fused.to_device(brain)
 
 
 def load_brain(path):

@@ -37,11 +37,14 @@ def _eligible(b):
 
 class FusedDrive:
     def __init__(self, brain):
+        use_gpu = __import__("os").environ.get("SYN_GPU", "0") == "1"   # the synapse passes on the GPU (note 120)
         self.banks, self.purkinje = [], set()
         for g in brain.g.values():
             if isinstance(g, ExcitatoryGroup):
                 for b in (g.basal, g.apical):
                     if b is not None and _eligible(b):
+                        if use_gpu and g.c.family == "purkinje":
+                            continue   # with the GPU, Purkinje banks keep the CPU path (their learning is mid-step)
                         self.banks.append(b)
                         if g.c.family == "purkinje":
                             self.purkinje.add(id(b))   # its learning reads traces mid-step: never deferred
@@ -90,8 +93,12 @@ class FusedDrive:
         self.has_f = np.zeros(K, np.bool_)
         self.Lmax = int(self.L.max()) if K else 1
         self.views = {}
+        self.gpu = None
         for k, b in enumerate(self.banks):
             self._pack(k, b, everything=True)
+        if use_gpu and self.banks:
+            from fused_gpu import GPUState
+            self.gpu = GPUState(self)
 
     def _view(self, arr, k, shape, levels=False):
         if levels:
@@ -101,8 +108,10 @@ class FusedDrive:
         return arr[o:o + n].reshape(shape)
 
     def _pack(self, k, b, everything=False):
-        """Copy any replaced array of bank k into its slice and point the bank at the slice."""
+        """Copy any replaced array of bank k into its slice and point the bank at the slice (and, with the GPU,
+        upload the changed slices)."""
         shape = b.src.shape
+        changed = []
         for name in FIELDS:
             cur = getattr(b, name)
             v = self.views.get((k, name))
@@ -111,12 +120,14 @@ class FusedDrive:
                 v[...] = cur
                 setattr(b, name, v)
                 self.views[(k, name)] = v
+                changed.append(name)
         v = self.views.get((k, "d"))
         if everything or b.d is not v:
             v = self._view(self.d, k, b.d.shape, levels=True)
             v[...] = b.d
             b.d = v
             self.views[(k, "d")] = v
+            changed.append("d")
         fl = b.conductance_floor
         self.has_f[k] = fl is not None
         if fl is not None:
@@ -126,12 +137,14 @@ class FusedDrive:
                 v[...] = fl
                 b.conductance_floor = v
                 self.views[(k, "floor")] = v
+                changed.append("floor")
         n, nb, _ = shape
         th = b.thalamic_afferents
         if everything or th is not self.views.get((k, "thal_src")):
             self.views[(k, "thal_src")] = th
             if th is not None:
                 self._view(self.thal, k, shape)[...] = th
+                changed.append("thal")
         if b.branch_tags:
             v = self.views.get((k, "tag"))
             if everything or b.tag is not v:
@@ -139,6 +152,9 @@ class FusedDrive:
                 v[...] = b.tag
                 b.tag = v
                 self.views[(k, "tag")] = v
+                changed.append("tag")
+        if not everything and changed and getattr(self, "gpu", None) is not None:
+            self.gpu.upload(k, changed)
         self.index[id(b)] = k
         self.views[id(b)] = (self.out[self.out_off[k]:self.out_off[k] + n * nb].reshape(n, nb),
                              self.xs[self.syn_off[k]:self.syn_off[k] + self.size[k]].reshape(shape))
@@ -174,15 +190,21 @@ class FusedDrive:
                     self.out_view(self.bo, k)[...] = bo
                 hetero[k] = bool(b.heterosynaptic)
                 has_thal[k] = b.thalamic_afferents is not None
-        fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
-                                self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post, self.xs,
-                                self.elig, self.pre, do_mod, fs, factor, self.plast, coop, has_open, self.bo, hetero,
-                                has_thal, self.thal, frange, tscale, self.fast, self.tag)
+        if self.gpu is not None:
+            self.gpu.learn(do_trace, tdecay, toffset, do_mod, fs, factor, coop, has_open, hetero, has_thal, frange,
+                           tscale)
+        else:
+            fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
+                                    self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post,
+                                    self.xs, self.elig, self.pre, do_mod, fs, factor, self.plast, coop, has_open,
+                                    self.bo, hetero, has_thal, self.thal, frange, tscale, self.fast, self.tag)
         for k, job in self.jobs.items():
             if "mod" in job:
                 b = self.banks[k]
                 b.fast_k = getattr(b, "fast_k", 0) - job["mod"][5]   # the decay ticks that came after plasticity
                 if job.get("oneshot") is not None:
+                    if self.gpu is not None:
+                        self.gpu.download(k, ["pre"])
                     b.oneshot(job["oneshot"](b))
         self.jobs = {}
 
@@ -192,8 +214,13 @@ class FusedDrive:
         job = self.jobs.get(k) if k is not None else None
         if job and "post" in job:
             post = job.pop("post")
+            if self.gpu is not None:
+                self.gpu.download(k, ["elig", "pre"])
+                self.gpu.download_xs(k)
             fastkernels.trace(bank.elig, bank.pre, self.views[id(bank)][1], post, float(bank.t.elig_decay),
                               float(bank.t.post_offset))
+            if self.gpu is not None:
+                self.gpu.upload(k, ["elig", "pre"])
 
     def run(self, r, ach):
         """Compute every packed bank's drive from r; make LeanBank.drive(r) return it for this step."""
@@ -224,6 +251,12 @@ class FusedDrive:
             else:
                 tmode[k] = 2
                 self._view(self.tarr, k, b.src.shape)[...] = tr
+                if self.gpu is not None:
+                    self.gpu.upload(k, ["tarr"])
+        if self.gpu is not None:
+            self.gpu.drive(r, a0, F, fscale, qstep, wmax, norm, tmode, tscal)
+            ACTIVE = (self, r)
+            return
         fastkernels.fused_drive(self.task_bank, self.task_r0, self.task_r1, r, self.nb, self.ns, self.size, self.syn_off, self.out_off,
                                 self.d_off, self.L, self.src, self.fast, fscale, self.def0, self.d, self.gain,
                                 tmode, tscal, self.tarr, self.syn_off, self.has_f, self.floor, a0,
@@ -258,6 +291,39 @@ def defer_modulate(bank, plasticity, factor, coop, bo, tag_scale, oneshot):
     job["mod"] = (plasticity, factor, coop, bo, tag_scale, getattr(bank, "fast_k", 0))
     job["oneshot"] = oneshot
     return True
+
+
+def pull(bank):
+    """With the GPU: bring this bank's GPU-owned state to the CPU (before CPU code reads it)."""
+    for fz in list(_REGISTRY.values()):
+        k = fz.index.get(id(bank))
+        if k is not None and fz.gpu is not None:
+            fz.gpu.download(k, ["fast", "elig", "pre", "tag"])
+
+
+def push(bank):
+    """With the GPU: send this bank's state back after CPU code changed it in place."""
+    for fz in list(_REGISTRY.values()):
+        k = fz.index.get(id(bank))
+        if k is not None and fz.gpu is not None:
+            fz._pack(k, bank)
+            fz.gpu.upload(k, ["fast", "elig", "pre", "tag"])
+
+
+def to_host(brain):
+    """With the GPU: all GPU-owned synapse state to the CPU (before sleep or saving)."""
+    fz = _REGISTRY.get(brain)
+    if fz is not None and fz.gpu is not None:
+        fz.gpu.to_host()
+
+
+def to_device(brain):
+    """With the GPU: everything back to the GPU (after sleep or saving changed it in place)."""
+    fz = _REGISTRY.get(brain)
+    if fz is not None and fz.gpu is not None:
+        for k, b in enumerate(fz.banks):
+            fz._pack(k, b)
+        fz.gpu.to_device()
 
 
 def flush(bank):

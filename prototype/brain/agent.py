@@ -26,6 +26,11 @@ class BrainAgent:
     def __init__(self, brain, n_actions, look=20, read=16, act=4, rest=3, temperature=0.02, ach=0.6, seed=0,
                  learn=True, dopamine_gain=1.0, critic="average", critic_lr=0.3):
         self.b, self.n = brain, n_actions
+        if os.environ.get("LOOK_STEPS"):
+            # a shorter look (note 120, speed plan 2 phase 1): the action readout settles by step ~10 of 20; the
+            # relative timing is kept (value cue 4 steps before the end; the read window skips the first 4 steps)
+            look = int(os.environ["LOOK_STEPS"])
+            read = look - 4
         self.look, self.act, self.rest, self.read = look, act, rest, read   # read: last steps of the look that count
         self.temperature, self.ach, self.learn, self.dopamine_gain = temperature, ach, learn, dopamine_gain
         self.rng = np.random.default_rng(seed)

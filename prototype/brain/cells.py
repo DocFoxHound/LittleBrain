@@ -279,9 +279,12 @@ class LeanBank(SynapseBank):
                                     self.branch_open, float(arousal * abs(dopamine)), one):
                 return   # done with every other bank at the end of the phase (note 117)
         fused.flush(self)   # this bank's deferred trace first
+        fused.pull(self)    # with the GPU: its state to the CPU for this fallback
         self._sync_fast()
         if not fast_ok:
-            return super().modulate(plasticity, dopamine, ach, arousal, plateau)
+            super().modulate(plasticity, dopamine, ach, arousal, plateau)
+            fused.push(self)
+            return
         factor = self.t.lr * ach * dopamine * (arousal if self.t.arousal_gated else 1.0)
         bo, th = self.branch_open, self.thalamic_afferents
         fastkernels.modulate_lean(self.fast, self.elig, plasticity, float(factor), float(self.t.cooperativity or 0.0),
@@ -290,6 +293,7 @@ class LeanBank(SynapseBank):
                                   float(arousal * abs(dopamine)), self.tag)
         if abs(dopamine) * ach > self.t.oneshot_level and plateau is not None:
             self.oneshot(0.3 * np.sign(dopamine) * self.pre * (plasticity * plateau)[:, None, None])
+        fused.push(self)
 
     def _fast_drive(self, r):
         """The same drive in one compiled pass (fastkernels.py, note 79)."""

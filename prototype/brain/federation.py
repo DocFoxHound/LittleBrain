@@ -680,6 +680,16 @@ class Brain:
         self.sleep()
 
     def sleep(self):
+        if FUSED:
+            import fused
+            fused.to_host(self)   # with the GPU: its synapse state to the CPU first (note 120)
+            try:
+                return self._sleep()
+            finally:
+                fused.to_device(self)
+        return self._sleep()
+
+    def _sleep(self):
         for key, grp in self.g.items():
             if isinstance(grp, ExcitatoryGroup):
                 grp.sleep()
