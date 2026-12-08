@@ -187,6 +187,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 114. [GPU default](notes/121-gpu-default.md): the synapse passes run on the GPU by default; today's brain 0.66 s per decision
 115. [Channels and uploads](notes/122-speed-channels-uploads.md): vectorised channel gathering and bundled GPU uploads; 0.60 s per decision
 116. [Cell kernels](notes/123-speed-cell-kernels.md): the per-group cell work compiled; 0.54 s per decision
+117. [Opt-ins checked](notes/124-opt-ins-checked.md): phasic dopamine and sensory idling pass key-door, shape and the sleep test on single runs; 0.51 s per decision
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
