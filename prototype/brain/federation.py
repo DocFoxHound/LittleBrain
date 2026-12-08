@@ -26,6 +26,8 @@ from backend import like, to_host, xpof
 from cells import ExcitatoryGroup, InhibitoryGroup, ModulatorGroup, make_group
 from lean_neuron import _hash_uniform
 
+import weakref
+_CHAN_PLANS = weakref.WeakKeyDictionary()   # per brain: the vectorised channel plans (note 122)
 FUSED = os.environ.get("FUSED_DRIVE", "1") == "1"   # speed plan S3 (note 117): default (bit-identical to the fast path)
 
 GRID = 8
@@ -464,9 +466,98 @@ class Brain:
     def _channels(self, sig, excitatory):
         self._pmemo = {}
         try:
+            if FUSED and isinstance(self.r, np.ndarray) and backend.fastkernels_enabled():
+                return self._channels_vec(sig, excitatory)   # note 122: vectorised (fast mode only)
             return self._channels_(sig, excitatory)
         finally:
             self._pmemo = None
+
+    def _chan_plan(self, excitatory):
+        """The coarse pooled pathways and broadcast signals of one phase as index arrays (note 122): every group pooled
+        per tile in one bincount, each pathway's sources averaged by one small matrix, each kernel applied to all its
+        pathways in one product, everything scattered to the destinations in one bincount. Fine-map pathways keep
+        the per-pathway code. Rebuilt when the set of ablated pathways changes."""
+        abl = frozenset(p.id for p in self.spec.pooled if p.id in self.ablated)
+        plans = _CHAN_PLANS.setdefault(self, {})
+        key = (excitatory, abl)
+        if key in plans:
+            return plans[key]
+        keys = list(self.index)
+        gid = {k: i for i, k in enumerate(keys)}
+        pos = np.concatenate([np.asarray(self.index[k]) for k in keys])
+        slot = np.concatenate([i * T + np.asarray(self.tile[k]) for i, k in enumerate(keys)])
+        cnt = np.maximum(np.bincount(slot, minlength=len(keys) * T), 1).astype(np.float64)
+        blocks, order = {}, []
+        def block(dst, channel):
+            if (dst, channel) not in blocks:
+                start = sum(self.g[d].n for d, _ in order)
+                blocks[(dst, channel)] = start
+                order.append((dst, channel))
+            return blocks[(dst, channel)]
+        S_rows, sig_list, kern, fine = [], [], {}, []
+        e_rows, e_src, e_w, s_rows, s_pid, s_w = [], [], [], [], [], []
+        for p in self.spec.pooled:
+            if p.id in self.ablated:
+                continue
+            dsts = [d for d in (p.dst if isinstance(p.dst, list) else [p.dst])
+                    if d in self.g and isinstance(self.g[d], ExcitatoryGroup) == excitatory]
+            if not dsts:
+                continue
+            if p.src is None:
+                sid = len(sig_list)
+                sig_list.append(p.signal)
+                for dst in dsts:
+                    st = block(dst, p.channel)
+                    s_rows.append(np.arange(st, st + self.g[dst].n)), s_pid.append(np.full(self.g[dst].n, sid))
+                    s_w.append(np.full(self.g[dst].n, p.weight, np.float64))
+                continue
+            srcs = p.src if isinstance(p.src, list) else [p.src]
+            if getattr(self, "grid", None) and any(k in self.grid for k in srcs + dsts):
+                fine.append((p, srcs, dsts))
+                continue
+            row = np.zeros(len(keys), np.float32)
+            for s_ in srcs:
+                row[gid[s_]] += 1.0 / len(srcs)
+            pid = len(S_rows)
+            S_rows.append(row)
+            kern.setdefault(p.sigma, []).append(pid)
+            for dst in dsts:
+                st = block(dst, p.channel)
+                n = self.g[dst].n
+                e_rows.append(np.arange(st, st + n)), e_src.append(pid * T + np.asarray(self.tile[dst]))
+                e_w.append(np.full(n, p.weight, np.float64))
+        cat = lambda xs, dt: np.concatenate(xs).astype(dt) if xs else np.zeros(0, dt)
+        plan = dict(pos=pos, slot=slot, cnt=cnt, G=len(keys),
+                    S=np.stack(S_rows) if S_rows else np.zeros((0, len(keys)), np.float32),
+                    kern={s: np.array(v, np.int64) for s, v in kern.items()}, fine=fine, sig=sig_list,
+                    e_rows=cat(e_rows, np.int64), e_src=cat(e_src, np.int64), e_w=cat(e_w, np.float64),
+                    s_rows=cat(s_rows, np.int64), s_pid=cat(s_pid, np.int64), s_w=cat(s_w, np.float64),
+                    order=order, starts=[blocks[o] for o in order],
+                    total=sum(self.g[d].n for d, _ in order))
+        plans[key] = plan
+        return plan
+
+    def _channels_vec(self, sig, excitatory):
+        P = self._chan_plan(excitatory)
+        out = np.zeros(P["total"], np.float64)
+        if P["S"].shape[0]:
+            pooled = (np.bincount(P["slot"], weights=self.r[P["pos"]], minlength=P["G"] * T) / P["cnt"]
+                      ).astype(np.float32).reshape(P["G"], T)
+            X = P["S"] @ pooled                                   # each pathway's sources averaged, per tile
+            F = np.empty_like(X)
+            for sigma, ids in P["kern"].items():
+                F[ids] = X[ids] @ self._K(sigma).T                # field = K @ pooled, for all its pathways at once
+            out += np.bincount(P["e_rows"], weights=F.ravel()[P["e_src"]] * P["e_w"], minlength=P["total"])
+        if P["sig"]:
+            val = np.array([float(sig.get(s_, 0.0)) for s_ in P["sig"]])
+            out += np.bincount(P["s_rows"], weights=val[P["s_pid"]] * P["s_w"], minlength=P["total"])
+        out = out.astype(np.float32)
+        chan = {key: {} for key in self.g}
+        for (dst, channel), st in zip(P["order"], P["starts"]):
+            chan[dst][channel] = out[st:st + self.g[dst].n]
+        for p, srcs, dsts in P["fine"]:
+            self._fine_pooled(p, srcs, dsts, chan)
+        return chan
 
     def _channels_(self, sig, excitatory):
         chan = {key: {} for key in self.g}

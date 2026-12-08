@@ -185,6 +185,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 112. [Speed plan 2](notes/119-speed-plan-2.md): strategies A-E (GPU synapse passes, fewer looking steps, cell-work port, fewer bytes per synapse, opt-ins)
 113. [Speed plan 2 status](notes/120-speed-plan-2-status.md): the look settles by step ~10; GPU synapse passes built (opt-in, unmeasured); capped 1M brain passes key-door
 114. [GPU default](notes/121-gpu-default.md): the synapse passes run on the GPU by default; today's brain 0.66 s per decision
+115. [Channels and uploads](notes/122-speed-channels-uploads.md): vectorised channel gathering and bundled GPU uploads; 0.60 s per decision
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

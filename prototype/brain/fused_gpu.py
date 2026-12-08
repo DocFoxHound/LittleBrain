@@ -15,7 +15,7 @@ _DRIVE = r'''
 extern "C" __global__ void drive(const float* r, const int* bb, const long long* syn_off, const long long* out_off,
     const long long* d_off, const int* nsk, const int* Lk, const long long* size_k, const int* src, const float* fast,
     const double* fscale, const float* def0, const signed char* d, const float* gain, const int* tmode,
-    const float* tscal, const float* tarr, const unsigned char* has_f, const float* floor, const double* a0,
+    const float* tscal, const float* tarr, const int* has_f, const float* floor, const double* a0,
     const float* F, int Lmax, const double* qstep, const double* wmax, const double* norm, float* out, float* xs,
     long long nbranch)
 {
@@ -53,10 +53,10 @@ _LEARN = r'''
 #define MAXNB 128
 extern "C" __global__ void learn(const int* act_bank, const long long* act_cum, int nact,
     const int* nbk, const int* nsk, const long long* syn_off, const long long* out_off, const long long* row_off,
-    const unsigned char* do_trace, const double* tdecay, const double* toffset, const float* post, const float* xs,
-    float* elig, float* pre, const unsigned char* do_mod, const double* fs, const double* factor, const float* plast,
-    const double* coop, const unsigned char* has_open, const float* bo, const unsigned char* hetero,
-    const unsigned char* has_thal, const unsigned char* thal, const double* frange, const double* tscale,
+    const int* do_trace, const double* tdecay, const double* toffset, const float* post, const float* xs,
+    float* elig, float* pre, const int* do_mod, const double* fs, const double* factor, const float* plast,
+    const double* coop, const int* has_open, const float* bo, const int* hetero,
+    const int* has_thal, const unsigned char* thal, const double* frange, const double* tscale,
     float* fast, float* tag)
 {
     __shared__ float tot[MAXNB];
@@ -189,18 +189,21 @@ class GPUState:
             self.dev[name][...] = cp.asarray(getattr(self.fz, name))
 
     def drive(self, r, a0, F, fscale, qstep, wmax, norm, tmode, tscal):
+        """One upload per number type (note 122: the per-array uploads were ~100 tiny transfers per step)."""
         fz = self.fz
+        K = len(fz.banks)
         rd = cp.asarray(r)
+        f64 = cp.asarray(np.stack([fscale, a0, qstep, wmax, norm]))
+        f32 = cp.asarray(np.concatenate([tscal.astype(np.float32), F.astype(np.float32).ravel()]))
+        i32 = cp.asarray(np.stack([tmode.astype(np.int32), fz.has_f.astype(np.int32)]))
         nbr = fz.out.size
         threads = 256
         blocks = (nbr * 32 + threads - 1) // threads
         D = self.dev
         self.k_drive((blocks,), (threads,), (
             rd, self.bb, self.syn_off, self.out_off, self.d_off, self.nsk, self.Lk, self.size_k, D["src"], D["fast"],
-            cp.asarray(fscale), D["def0"], D["d"], D["gain"], cp.asarray(tmode.astype(np.int32)),
-            cp.asarray(tscal), D["tarr"], cp.asarray(fz.has_f.astype(np.uint8)), D["floor"], cp.asarray(a0),
-            cp.asarray(F.astype(np.float32)), np.int32(F.shape[1]), cp.asarray(qstep), cp.asarray(wmax),
-            cp.asarray(norm), self.out, self.xs, np.int64(nbr)))
+            f64[0], D["def0"], D["d"], D["gain"], i32[0], f32[:K], D["tarr"], i32[1], D["floor"], f64[1],
+            f32[K:], np.int32(F.shape[1]), f64[2], f64[3], f64[4], self.out, self.xs, np.int64(nbr)))
         fz.out[...] = cp.asnumpy(self.out)
 
     def learn(self, do_trace, tdecay, toffset, do_mod, fs, factor, coop, has_open, hetero, has_thal, frange, tscale):
@@ -209,16 +212,15 @@ class GPUState:
         if not act.size:
             return
         cum = np.concatenate([[0], np.cumsum(fz.ncell[act])]).astype(np.int64)
-        self.post[...] = cp.asarray(fz.post)
-        self.plast[...] = cp.asarray(fz.plast)
-        for k in np.where(has_open)[0]:
-            sl = self._slice("tag", int(k))
-            self.bo[sl] = cp.asarray(fz.bo[sl])
+        rows = cp.asarray(np.stack([fz.post, fz.plast]))      # per-cell inputs in one upload (note 122)
+        if has_open.any():
+            self.bo[...] = cp.asarray(fz.bo)
+        f64 = cp.asarray(np.stack([tdecay, toffset, fs, factor, coop, frange, tscale]))
+        i32 = cp.asarray(np.stack([do_trace, do_mod, has_open, hetero, has_thal]).astype(np.int32))
+        ia = cp.asarray(np.concatenate([act.astype(np.int64), cum]))
         D = self.dev
-        u8 = lambda a: cp.asarray(a.astype(np.uint8))
         self.k_learn((int(cum[-1]),), (128,), (
-            cp.asarray(act), cp.asarray(cum), np.int32(act.size), self.nbk, self.nsk, self.syn_off, self.out_off,
-            self.row_off, u8(do_trace), cp.asarray(tdecay), cp.asarray(toffset), self.post, self.xs, D["elig"],
-            D["pre"], u8(do_mod), cp.asarray(fs), cp.asarray(factor), self.plast, cp.asarray(coop), u8(has_open),
-            self.bo, u8(hetero), u8(has_thal), D["thal"], cp.asarray(frange), cp.asarray(tscale), D["fast"],
-            D["tag"]))
+            ia[:act.size].astype(cp.int32), ia[act.size:], np.int32(act.size), self.nbk, self.nsk, self.syn_off,
+            self.out_off, self.row_off, i32[0], f64[0], f64[1], rows[0], self.xs, D["elig"], D["pre"], i32[1],
+            f64[2], f64[3], rows[1], f64[4], i32[2], self.bo, i32[3], i32[4], D["thal"], f64[5], f64[6],
+            D["fast"], D["tag"]))
