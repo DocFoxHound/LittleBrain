@@ -190,9 +190,44 @@ class FusedDrive:
                     self.out_view(self.bo, k)[...] = bo
                 hetero[k] = bool(b.heterosynaptic)
                 has_thal[k] = b.thalamic_afferents is not None
-        if self.gpu is not None:
+        if self.gpu is not None and __import__("os").environ.get("SYN_GPU_LEARN", "1") == "0":
+            # debug (note 120): the GPU's input, the CPU's learning pass
+            import cupy as cp
+            self.xs[...] = cp.asnumpy(self.gpu.xs)
+            self.gpu.to_host()
+            fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
+                                    self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post,
+                                    self.xs, self.elig, self.pre, do_mod, fs, factor, self.plast, coop, has_open,
+                                    self.bo, hetero, has_thal, self.thal, frange, tscale, self.fast, self.tag)
+            for name in ("fast", "elig", "pre", "tag"):
+                self.gpu.dev[name][...] = cp.asarray(getattr(self, name))
+        elif self.gpu is not None:
+            check = __import__("os").environ.get("SYN_GPU_CHECK", "0") == "1"
+            if check:   # debug (note 120): the CPU learning pass on the same state, compared bank by bank
+                import cupy as cp
+                self.gpu.to_host()
+                self.xs[...] = cp.asnumpy(self.gpu.xs)
+                ref = {n: getattr(self, n).copy() for n in ("fast", "elig", "pre", "tag")}
+                fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
+                                        self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post,
+                                        self.xs, ref["elig"], ref["pre"], do_mod, fs, factor, self.plast, coop,
+                                        has_open, self.bo, hetero, has_thal, self.thal, frange, tscale, ref["fast"],
+                                        ref["tag"])
             self.gpu.learn(do_trace, tdecay, toffset, do_mod, fs, factor, coop, has_open, hetero, has_thal, frange,
                            tscale)
+            if __import__("os").environ.get("SYN_GPU_POISON", "0") == "1":   # debug: stale host reads show as NaN
+                for n in ("fast", "elig", "pre", "tag"):
+                    getattr(self, n)[...] = np.nan
+            if check:
+                self.gpu.to_host()
+                for n in ("fast", "elig", "pre", "tag"):
+                    for k in range(len(self.banks)):
+                        sl = self.gpu._slice(n, k)
+                        dlt = float(np.max(np.abs(getattr(self, n)[sl] - ref[n][sl]))) if sl.stop > sl.start else 0.0
+                        if dlt > 1e-4:
+                            print(f"GPU CHECK {n} bank {k} (nb {self.nb[k]} ns {self.ns[k]} trace {do_trace[k]} "
+                                  f"mod {do_mod[k]} coop {coop[k]} open {has_open[k]} hetero {hetero[k]} "
+                                  f"thal {has_thal[k]}): max diff {dlt:.3g}", flush=True)
         else:
             fastkernels.fused_learn(self.task_bank, self.task_r0, self.task_r1, self.nb, self.ns, self.syn_off,
                                     self.out_off, self.row_off, self.maxsyn, do_trace, tdecay, toffset, self.post,
