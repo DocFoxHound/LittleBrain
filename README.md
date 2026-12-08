@@ -188,6 +188,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 115. [Channels and uploads](notes/122-speed-channels-uploads.md): vectorised channel gathering and bundled GPU uploads; 0.60 s per decision
 116. [Cell kernels](notes/123-speed-cell-kernels.md): the per-group cell work compiled; 0.54 s per decision
 117. [Opt-ins checked](notes/124-opt-ins-checked.md): phasic dopamine and sensory idling pass key-door, shape and the sleep test on single runs; 0.51 s per decision
+118. [Speed defaults](notes/125-speed-defaults.md): 12-step look, phasic dopamine and sensory idling by default; today's brain 0.37 s per decision, capped 1M 1.52 s
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

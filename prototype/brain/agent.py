@@ -26,10 +26,12 @@ class BrainAgent:
     def __init__(self, brain, n_actions, look=20, read=16, act=4, rest=3, temperature=0.02, ach=0.6, seed=0,
                  learn=True, dopamine_gain=1.0, critic="average", critic_lr=0.3):
         self.b, self.n = brain, n_actions
-        if os.environ.get("LOOK_STEPS"):
+        # 12 with a retina by default (note 125), replacing only the standard 20 (a caller's own look is kept)
+        look_env = os.environ.get("LOOK_STEPS", "12" if ("RET.on" in brain.pos and look == 20) else "")
+        if look_env:
             # a shorter look (note 120, speed plan 2 phase 1): the action readout settles by step ~10 of 20; the
             # relative timing is kept (value cue 4 steps before the end; the read window skips the first 4 steps)
-            look = int(os.environ["LOOK_STEPS"])
+            look = int(look_env)
             read = look - 4
         self.look, self.act, self.rest, self.read = look, act, rest, read   # read: last steps of the look that count
         self.temperature, self.ach, self.learn, self.dopamine_gain = temperature, ach, learn, dopamine_gain
@@ -79,12 +81,15 @@ class BrainAgent:
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
         self.saccade_min = float(os.environ.get("SACCADE_MIN", "0.1"))
-        if os.environ.get("LOD_FRAC"):
+        sensory = "A,V2,V4,IT,MT,TH,SC,AUD"
+        lod = os.environ.get("LOD_FRAC", "0.8" if self.eye is not None else "")   # default with a retina (note 125)
+        if lod:
             # level of detail (note 116, speed plan S2d): a region whose incoming activity falls below this fraction of
             # its usual level goes dormant (not updated, rates held) until its input returns
-            brain.lod_frac = float(os.environ["LOD_FRAC"])
-            if os.environ.get("LOD_REGIONS"):   # e.g. the sensory areas only: A,V2,V4,IT,MT,TH,SC,AUD
-                brain.lod_regions = set(os.environ["LOD_REGIONS"].split(","))
+            brain.lod_frac = float(lod)
+            regions = os.environ.get("LOD_REGIONS", sensory if self.eye is not None else "")
+            if regions:   # only the sensory areas may idle (all regions froze PFC and the hippocampus, note 116)
+                brain.lod_regions = set(regions.split(","))
         self.bias_lr, self.bias_prev = float(os.environ.get("ACTION_BIAS_LR", "0.02" if self.eye is not None else "0")), None
         self.gaze_learn = self.saccades and os.environ.get("GAZE_LEARN", "1") == "1"
         self.gaze_lr = float(os.environ.get("GAZE_LR", "0.3"))

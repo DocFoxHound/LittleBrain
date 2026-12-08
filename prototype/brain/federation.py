@@ -435,7 +435,7 @@ class Brain:
         if getattr(self.spec, "timed_dopamine", False):
             # A pause has the baseline-to-zero range. A burst has the remaining headroom.
             baseline = g.c.baseline
-            if os.environ.get("DA_TONIC", "0") == "1":
+            if os.environ.get("DA_TONIC", "1" if "RET.on" in self.pos else "0") == "1":   # default with a retina (125)
                 # phasic dopamine relative to the cells' own tonic level (note 116): the vision brain's dopamine cells
                 # rest ~0.16 below the nominal baseline, so every synapse got a constant "worse than expected"
                 # signal; bursts and dips are deviations from the running resting rate, small wobbles ignored
