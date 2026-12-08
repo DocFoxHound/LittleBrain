@@ -16,7 +16,7 @@ alongside. The owner chose to finish phases 2 and 5 before starting phase 3.*
 | **3** world model and look-ahead | ✅ met | 96-99 | **detour** (3 seeds) and **revaluation** (3 valid seeds, 2-7 trials) met, silenced hippocampus and PFC never switch; latent learning partly (2 of 3 seeds, with curiosity); **the vision default** (`WORLD_MODEL=1`) |
 | **4** goals and routines | ✅ met | 100, 102 | crafting chain 1.00 on 3 seeds (with a body sense of what is carried); practised decisions ~17 → ~11 brain steps; PFC silenced picks the tool at chance; opt-in `WM_ABSTRACT=1 DECIDE_EARLY=1` |
 | **6** learning in sleep | ✅ met | 105, 107, 108, 113 | reverse replay into the critic beats an awake rest on every seed (5-step chain, day 2: 0.72 vs 0.25, 0.93 vs 0.78, 0.90 vs 0.85); opt-in `SLEEP_REPLAY=critic` |
-| 7 Minecraft connection | not started | | needs owner decisions (Mojang EULA, account or browser view) |
+| 7 Minecraft connection | ◐ started | 126 | local 26.1 server, bot joins and moves; first-person view still to solve |
 | 8 training the template | not started | | |
 | 9 shipping templates | not started | | |
 | L2-L6, C1-C6, N2-N5 | not started | | |

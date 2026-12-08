@@ -1,0 +1,36 @@
+// Step C check (note 126): the bot's first-person view rendered by prismarine-viewer in headless Chromium.
+const mineflayer = require('mineflayer')
+const viewer = require('./viewer_local')
+const puppeteer = require('puppeteer-core')
+const fs = require('fs')
+const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25570, username: 'eye0', version: '26.1', auth: 'offline' })
+bot.once('spawn', async () => {
+  await bot.waitForChunksToLoad()
+  await viewer(bot, { port: 3007, firstPerson: true, viewDistance: 4 })
+  console.error('viewer up')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME, headless: process.env.HEADLESS_MODE === 'shell' ? 'shell' : true,
+    args: (process.env.CHROME_ARGS || '--no-sandbox').split(' ') })
+  console.error('browser up')
+  const page = await browser.newPage()
+  page.on('console', m => console.error('page:', m.text().slice(0, 150)))
+  page.on('response', r => { if (r.status() >= 400) console.error('missing:', r.url().slice(-80)) })
+  page.on('pageerror', e => console.error('page error:', String(e).slice(0, 200)))
+  await page.setViewport({ width: 320, height: 240 })
+  const T0 = Date.now(); const log = m => console.error(((Date.now() - T0) / 1000).toFixed(1) + 's ' + m)
+  await page.goto('http://127.0.0.1:3007', { waitUntil: 'load', timeout: 20000 }); log('page loaded')
+  await new Promise(r => setTimeout(r, 45000)); log('waited')
+  const fps = await Promise.race([page.evaluate(() => new Promise(res => { let n = 0; const t = performance.now(); function f () { n++; if (performance.now() - t < 2000) requestAnimationFrame(f); else res(n / 2) } requestAnimationFrame(f) })), new Promise(r => setTimeout(() => r('no frames in 15 s'), 15000))])
+  log('frames per second in the page: ' + fps)
+  const grab = async () => page.evaluate(() => new Promise(res => requestAnimationFrame(() => res(document.querySelector('canvas').toDataURL('image/png')))))
+  const g = await Promise.race([grab(), new Promise(r => setTimeout(() => r(null), 10000))])
+  log('canvas grab: ' + (g ? g.length + ' chars' : 'timed out'))
+  if (g) fs.writeFileSync('/home/martinb/.claude/jobs/aabd3ac2/tmp/first_view.png', Buffer.from(g.split(',')[1], 'base64'))
+  { const t1 = Date.now(); for (let i = 0; i < 5; i++) await grab(); log('ms per canvas grab: ' + (Date.now() - t1) / 5) }
+  await browser.close(); bot.quit(); process.exit(0)
+  const t0 = Date.now(); let buf
+  for (let i = 0; i < 10; i++) { buf = await page.screenshot({ type: 'png' }); if (i === 0) log('first screenshot') }
+  console.log(JSON.stringify({ ms_per_frame: (Date.now() - t0) / 10, bytes: buf.length }))
+  fs.writeFileSync('/home/martinb/.claude/jobs/aabd3ac2/tmp/first_view.png', buf)
+  await browser.close(); bot.quit(); process.exit(0)
+})
+bot.on('error', e => { console.log(JSON.stringify({ error: String(e) })); process.exit(1) })

@@ -1,0 +1,17 @@
+// Step B check (note 126): join the local training server, report where we are, walk forward, report again.
+const mineflayer = require('mineflayer')
+const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25570, username: process.argv[2] || 'brain0', version: '26.1', auth: 'offline' })
+bot.once('spawn', async () => {
+  await bot.waitForChunksToLoad()
+  await new Promise(r => setTimeout(r, 500))
+  const p0 = bot.entity.position.clone()
+  const below = bot.blockAt(p0.offset(0, -1, 0))
+  console.log(JSON.stringify({ spawned: true, pos: p0, below: below && below.name, health: bot.health, food: bot.food }))
+  bot.setControlState('forward', true)
+  await new Promise(r => setTimeout(r, 2000))
+  bot.setControlState('forward', false)
+  console.log(JSON.stringify({ walked: bot.entity.position.distanceTo(p0).toFixed(2), pos: bot.entity.position }))
+  bot.quit()
+})
+bot.on('kicked', r => { console.log(JSON.stringify({ kicked: r })); process.exit(1) })
+bot.on('error', e => { console.log(JSON.stringify({ error: String(e) })); process.exit(1) })

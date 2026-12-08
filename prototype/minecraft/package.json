@@ -1,0 +1,11 @@
+{
+  "name": "littlebrain-minecraft",
+  "private": true,
+  "description": "The bridge between LittleBrain and a local Minecraft Java 26.1 server (phase 7)",
+  "dependencies": {
+    "canvas": "^3.2.4",
+    "mineflayer": "4.39.0",
+    "prismarine-viewer": "^1.33.0",
+    "puppeteer-core": "^26.0.0"
+  }
+}
