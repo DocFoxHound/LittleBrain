@@ -184,6 +184,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 111. [Synapses per cell cap](notes/118-synapses-per-cell-cap.md): scaled brains keep today's synapses per cell; the 200k brain 2.17 -> 1.50 s per decision, phases still met
 112. [Speed plan 2](notes/119-speed-plan-2.md): strategies A-E (GPU synapse passes, fewer looking steps, cell-work port, fewer bytes per synapse, opt-ins)
 113. [Speed plan 2 status](notes/120-speed-plan-2-status.md): the look settles by step ~10; GPU synapse passes built (opt-in, unmeasured); capped 1M brain passes key-door
+114. [GPU default](notes/121-gpu-default.md): the synapse passes run on the GPU by default; today's brain 0.66 s per decision
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

@@ -21,6 +21,21 @@ FIELDS = ("src", "fast", "def0", "gain", "elig", "pre")
 LEARN = __import__("os").environ.get("FUSED_LEARN", "1") == "1"   # traces and plasticity fused too (note 117)
 
 
+_GPU_OK = None
+
+
+def gpu_available():
+    """A CUDA GPU CuPy can use (checked once)."""
+    global _GPU_OK
+    if _GPU_OK is None:
+        try:
+            import cupy as cp
+            _GPU_OK = cp.cuda.runtime.getDeviceCount() > 0
+        except Exception:
+            _GPU_OK = False
+    return _GPU_OK
+
+
 def for_brain(brain):
     fz = _REGISTRY.get(brain)
     if fz is None:
@@ -37,7 +52,8 @@ def _eligible(b):
 
 class FusedDrive:
     def __init__(self, brain):
-        use_gpu = __import__("os").environ.get("SYN_GPU", "0") == "1"   # the synapse passes on the GPU (note 120)
+        # the synapse passes on the GPU (note 120): default since note 121 when a CUDA GPU is usable; SYN_GPU=0 = CPU
+        use_gpu = __import__("os").environ.get("SYN_GPU", "1") == "1" and gpu_available()
         self.banks, self.purkinje = [], set()
         for g in brain.g.values():
             if isinstance(g, ExcitatoryGroup):
@@ -98,7 +114,12 @@ class FusedDrive:
             self._pack(k, b, everything=True)
         if use_gpu and self.banks:
             from fused_gpu import GPUState
-            self.gpu = GPUState(self)
+            try:
+                self.gpu = GPUState(self)
+            except Exception as exc:   # e.g. not enough GPU memory: stay on the CPU path
+                import warnings
+                warnings.warn(f"GPU synapse passes unavailable ({type(exc).__name__}: {exc}); using the CPU")
+                self.gpu = None
 
     def _view(self, arr, k, shape, levels=False):
         if levels:
