@@ -28,7 +28,9 @@ from lean_neuron import _hash_uniform
 
 import weakref
 _CHAN_PLANS = weakref.WeakKeyDictionary()   # per brain: the vectorised channel plans (note 122)
-FUSED = os.environ.get("FUSED_DRIVE", "1") == "1"   # speed plan S3 (note 117): default (bit-identical to the fast path)
+FUSED = os.environ.get("FUSED_DRIVE", "1") == "1"
+CELL_KERNEL = os.environ.get("CELL_KERNEL", "1") == "1"   # compiled cell compute/update/homeostasis (note 123)
+_DUMMY1 = np.zeros(1, np.float32)   # speed plan S3 (note 117): default (bit-identical to the fast path)
 
 GRID = 8
 CHOICES = 64   # seeded choice: candidates offered per rewiring slot (6 bits stored)
@@ -645,11 +647,15 @@ class Brain:
         for b in grp.banks():
             if b.ach_suppress is not None:
                 b.transmit = 1.0 - b.ach_suppress * ach
-        target = grp.compute(self.r, pv_in=ch.get("pv", 0.0), sst_in=ch.get("sst", 0.0),
-                             trn_in=ch.get("inh", 0.0), dend_in=ch.get("dend", 0.0),
-                             ais_in=ch.get("ais", 0.0), volume_in=ch.get("volume", 0.0),
-                             external=ch.get("exc", 0.0), tuft_in=ch.get("tuft", 0.0), apical_mode=1.0 - 0.5 * (ach - 0.5),
-                             allow_burst=ach < 0.3, cf=ch.get("cf", 0.0))
+        cell_fast = CELL_KERNEL and isinstance(self.r, np.ndarray) and backend.fastkernels_enabled()
+        kw = dict(pv_in=ch.get("pv", 0.0), sst_in=ch.get("sst", 0.0), trn_in=ch.get("inh", 0.0),
+                  dend_in=ch.get("dend", 0.0), ais_in=ch.get("ais", 0.0), volume_in=ch.get("volume", 0.0),
+                  external=ch.get("exc", 0.0), tuft_in=ch.get("tuft", 0.0), apical_mode=1.0 - 0.5 * (ach - 0.5),
+                  allow_burst=ach < 0.3, cf=ch.get("cf", 0.0))
+        target = grp.compute_fast(self.r, **kw) if cell_fast else None   # note 123
+        if target is None:
+            cell_fast = False
+            target = grp.compute(self.r, **kw)
         if "VA.relay" in self.g and "TH.core" in self.g and key in ("TH.core", "PFC.IT", "MD.relay", "PONS.relay", "CB.granule", "CB.Purkinje", "DCN.proj", "VA.relay"):
             import association
             target = association.target(self, key, target, ch)
@@ -684,10 +690,13 @@ class Brain:
         if "pv" in ch:
             grp.inhibitory_plasticity(ch["pv"], eta=0.05, err=self._rate_error(key, grp) if log_rule else None)
         grp.own_threshold_rule = not (log_rule or skip)   # the log rule replaces the cell's own asymmetric drift
-        grp.update(target, learn=learn)
-        if self.homeostasis and not skip:
-            self._homeostasis(key, grp, self.homeostasis * getattr(self, "homeo_speed", {}).get(
-                key, getattr(self.spec, "homeo_speed", {}).get(key, 1.0)))
+        if cell_fast and isinstance(target, np.ndarray):
+            self._update_fast(key, grp, target, learn, skip, log_rule)
+        else:
+            grp.update(target, learn=learn)
+            if self.homeostasis and not skip:
+                self._homeostasis(key, grp, self.homeostasis * getattr(self, "homeo_speed", {}).get(
+                    key, getattr(self.spec, "homeo_speed", {}).get(key, 1.0)))
         if learn:
             if grp.c.family == "purkinje" and "cf" in ch:
                 grp.climbing_fiber(ch["cf"])
@@ -723,6 +732,37 @@ class Brain:
             else:
                 self._quiet[region] = 0
                 self.dormant.discard(region)
+
+    def _update_fast(self, key, g, target, learn, skip, log_rule, slope=6.0):
+        """ExcitatoryGroup.update + _homeostasis in one compiled call (note 123); the synaptic traces as before."""
+        import fastkernels
+        c, rules = g.c, g.c.rules
+        homeo = bool(self.homeostasis) and not skip
+        eta = 0.0
+        mean = var = ravg = _DUMMY1
+        if homeo:
+            eta = self.homeostasis * getattr(self, "homeo_speed", {}).get(
+                key, getattr(self.spec, "homeo_speed", {}).get(key, 1.0))
+            if key not in self._stats:
+                self._stats[key] = (g.soma.copy(), np.ones_like(g.soma))
+            mean, var = self._stats[key]
+            if self.homeo_rule == "log":
+                if self._ravg.get(key) is None:
+                    self._ravg[key] = np.full(g.n, c.target_rate, np.float32)
+                ravg = self._ravg[key]
+        cap = getattr(self, "scale_caps", {}).get(key) or self.max_scale
+        learn_bt = bool(learn and c.learns)
+        fastkernels.cell_update(np.ascontiguousarray(target, np.float32), g.rate, float(c.alpha), g.adapt_state,
+                                float(c.adapt_decay), float(c.adapt), learn_bt, g.branch_trace, g._spikes,
+                                float(rules.elig_decay), bool(g.own_threshold_rule), g.threshold,
+                                float(rules.threshold_lr), float(c.target_rate), g.avg_rate, float(rules.rate_avg_tau),
+                                homeo, g.soma, mean, var, g.scale, float(slope / c.slope), float(cap or 0.0),
+                                homeo and self.homeo_rule == "log", ravg, float(eta))
+        if learn_bt:
+            xs_b, xs_a = g._xs
+            g.basal.trace(xs_b, g.rate)
+            if g.apical is not None:
+                g.apical.trace(xs_a, g.rate)
 
     def _homeostasis(self, key, g, eta, slope=6.0):
         """Intrinsic plasticity: each cell keeps adjusting its threshold and sharpness so it fires about

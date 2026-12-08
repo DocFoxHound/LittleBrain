@@ -194,6 +194,98 @@ if ENABLED:
                     tg = tag[oo + i * nb + b] + np.float32(tscale[k]) * mx
                     tag[oo + i * nb + b] = min(max(tg, np.float32(0.0)), np.float32(1.0))
 
+    @njit(cache=True)
+    def _sig32(x):
+        return np.float32(1.0) / (np.float32(1.0) + np.exp(-x))
+
+    @njit(cache=True)
+    def cell_compute(d, da, has_ap, bthr, sbonus, bgain, bopen, bnorm, anorm, sst, dend, ext, tuft, apmode, apgain,
+                     apdrive, bacg, cthr, pv, inh_gain, trn, vol, gain, adapt, baseline, burstg, h, prevd, allow_burst,
+                     slope, scale, thr, purk, cf, ais, spikes_out, soma_out, out):
+        """ExcitatoryGroup.compute after the synaptic drive, one cell at a time (note 123): branch spikes and sums,
+        apical gating, BAC firing, PV/SST/TRN/volume inhibition, adaptation, relay bursts, the rate sigmoid,
+        complex spikes and the axon-initial-segment veto. Same order of operations, in float32."""
+        n, nb = d.shape
+        na = da.shape[1]
+        f1 = np.float32(1.0)
+        for i in range(n):
+            acc = np.float32(0.0)
+            for b in range(nb):
+                x = d[i, b]
+                sp = f1 if x > bthr else np.float32(0.0)
+                br = (max(x, np.float32(0.0)) + np.float32(sbonus) * sp) * bgain[i, b] * bopen[i, b]
+                spikes_out[i, b] = sp * bopen[i, b]
+                acc += br
+            basal = np.float32(bnorm) * acc / (f1 + np.float32(0.3) * sst[i] + np.float32(1.5) * dend[i]) + ext[i]
+            apical = np.float32(0.0)
+            if has_ap:
+                s = np.float32(0.0)
+                for b in range(na):
+                    s += da[i, b]
+                apical = max(np.float32(anorm) * s + tuft[i], np.float32(0.0)) * np.float32(apmode) / (
+                    f1 + np.float32(2.0) * sst[i])
+            soma = basal * (f1 + np.float32(apgain) * apical) + np.float32(apdrive) * apical
+            if bacg != 0.0:
+                soma = soma + np.float32(bacg) * np.float32(cthr) * _sig32(np.float32(4.0) * (apical - f1)) * _sig32(
+                    np.float32(4.0) * (basal / np.float32(cthr) - np.float32(0.5)))
+            soma = soma / (f1 + np.float32(0.5) * pv[i]) - inh_gain[i] * pv[i] - np.float32(2.0) * trn[i]
+            soma = soma / (f1 + vol[i]) - vol[i]
+            soma = soma * np.float32(gain) - adapt[i] + np.float32(baseline)
+            if burstg != 0.0:
+                v = soma - thr[i]
+                lo = f1 if v < np.float32(-0.5) else np.float32(0.0)
+                h[i] += np.float32(0.1) * (lo * np.float32(allow_burst) - h[i])
+                soma = soma + np.float32(burstg) * h[i] * max(soma - prevd[i], np.float32(0.0))
+                if soma > thr[i]:
+                    h[i] *= np.float32(0.5)
+                prevd[i] = soma
+            soma_out[i] = soma
+            o = _sig32(np.float32(slope) * scale[i] * (soma - thr[i]))
+            if purk:
+                o = max(o, cf[i])
+            out[i] = o / (f1 + np.float32(3.0) * ais[i])
+
+    @njit(cache=True)
+    def cell_update(target, rate, alpha, adapt, adecay, acoef, learn_bt, bt, spikes, edecay, own_rule, thr, thr_lr,
+                    trate, avg_rate, tau, homeo, soma, mean, var, scale, slope_ratio, cap, log_rule, ravg, eta):
+        """ExcitatoryGroup.update (no wave mask; the synaptic traces stay with the caller) followed by
+        Brain._homeostasis (note 123), one cell at a time, same order of operations, float32."""
+        f32 = np.float32
+        n = rate.size
+        for i in range(n):
+            rate[i] += f32(alpha) * (target[i] - rate[i])
+            adapt[i] = f32(adecay) * adapt[i] + f32(acoef) * rate[i]
+            if own_rule:
+                thr[i] += f32(thr_lr) * (rate[i] - f32(trate))
+            avg_rate[i] += f32(tau) * (rate[i] - avg_rate[i])
+        if learn_bt:
+            for i in range(n):
+                for b in range(bt.shape[1]):
+                    bt[i, b] = f32(edecay) * bt[i, b] + spikes[i, b]
+        if homeo:
+            for i in range(n):
+                m = f32(0.98) * mean[i] + f32(0.02) * soma[i]
+                v = f32(0.98) * var[i] + f32(0.02) * (soma[i] - m) * (soma[i] - m)
+                mean[i] = m
+                var[i] = v
+                std = np.sqrt(v) + f32(1e-3)
+                sc = f32(slope_ratio) / std
+                if cap > 0.0 and sc > f32(cap):
+                    sc = f32(cap)
+                scale[i] = sc
+                if log_rule:
+                    av = ravg[i] + f32(0.02) * (rate[i] - ravg[i])
+                    ravg[i] = av
+                    err = np.log((av + f32(0.2) * f32(trate)) / (f32(1.2) * f32(trate)))
+                    if err > f32(3.0):
+                        err = f32(3.0)
+                    elif err < f32(-3.0):
+                        err = f32(-3.0)
+                    thr[i] += f32(eta) * (std + f32(0.05)) * f32(0.4) * err
+                else:
+                    above = f32(1.0) if soma[i] > thr[i] else f32(0.0)
+                    thr[i] += f32(eta) * (std + f32(0.05)) * (above - f32(trate))
+
     @njit(parallel=True, cache=True)
     def trace(elig, pre, xs, post, decay, offset):
         """In place: elig = elig*decay + xs*(offset+post) ; pre = pre*decay + xs   (SynapseBank.trace)"""

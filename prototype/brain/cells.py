@@ -504,6 +504,45 @@ class ExcitatoryGroup:
         out = sigmoid(c.slope * self.scale * (soma - self.threshold))
         return self.spike_output(out, cf, ais_in)
 
+    def compute_fast(self, r, pv_in=0.0, sst_in=0.0, trn_in=0.0, gain=1.0, apical_mode=1.0, external=0.0,
+                     allow_burst=True, dend_in=0.0, ais_in=0.0, volume_in=0.0, cf=0.0, tuft_in=0.0):
+        """compute() with everything after the synaptic drive in one compiled call (note 123); None if the types
+        don't fit (the caller then uses compute())."""
+        import fastkernels
+        f32 = np.float32
+        n = self.n
+        arrays = (self.branch_gain, self.branch_open, self.inh_gain, self.adapt_state, self.h, self.prev_drive,
+                  self.scale, self.threshold)
+        if not all(isinstance(a, np.ndarray) and a.dtype == f32 for a in arrays):
+            return None
+        d, xs_b = self.basal.drive(r)
+        if not (isinstance(d, np.ndarray) and d.dtype == f32):
+            return None
+        if self.apical is not None:
+            da, xs_a = self.apical.drive(r)
+            if not (isinstance(da, np.ndarray) and da.dtype == f32):
+                return None
+        else:
+            da, xs_a = np.zeros((n, 0), f32), None
+        vec = lambda x: np.full(n, x, f32) if np.ndim(x) == 0 else np.ascontiguousarray(x, f32)
+        c, rules = self.c, self.c.rules
+        spikes = np.empty(d.shape, f32)
+        soma = np.empty(n, f32)
+        out = np.empty(n, f32)
+        fastkernels.cell_compute(np.ascontiguousarray(d), np.ascontiguousarray(da), self.apical is not None,
+                                 float(rules.branch_threshold), float(rules.spike_bonus), self.branch_gain,
+                                 self.branch_open, float(self.bnorm), float(self.anorm), vec(sst_in), vec(dend_in),
+                                 vec(external), vec(tuft_in), float(apical_mode), float(c.apical_gain),
+                                 float(c.apical_drive), float(c.bac_gain or 0.0), float(c.threshold), vec(pv_in),
+                                 self.inh_gain, vec(trn_in), vec(volume_in), float(gain), self.adapt_state,
+                                 float(c.baseline), float(c.burst_gain or 0.0), self.h, self.prev_drive,
+                                 float(bool(allow_burst)), float(c.slope), self.scale, self.threshold,
+                                 c.family == "purkinje", vec(cf), vec(ais_in), spikes, soma, out)
+        self._spikes = spikes
+        self._xs = (xs_b, xs_a)
+        self.soma = soma
+        return out
+
     def spike_output(self, out, cf, ais_in):
         if self.c.family == "purkinje":
             out = np.maximum(out, cf)  # climbing fiber input: a complex spike
