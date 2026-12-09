@@ -192,6 +192,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 119. [Minecraft setup](notes/126-minecraft-setup.md): a local 26.1 training server and a bot that moves; the browser-based first-person view failed
 120. [Minecraft eyes and first task](notes/127-minecraft-eyes-first-task.md): our own GPU renderer with Minecraft's textures (0.3 ms per frame); reach-the-gold-block task; the first run did not learn
 121. [Reach-the-gold runs](notes/128-minecraft-reach-gold-runs.md): the brain walks to gold it can see (0.88) but never learned to search for it (0.00 when behind); a world-model overflow fixed
+122. [Minecraft vision bottleneck](notes/129-minecraft-vision-bottleneck.md): the brain's visual input barely says where the gold is, so it cannot learn to turn toward it
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

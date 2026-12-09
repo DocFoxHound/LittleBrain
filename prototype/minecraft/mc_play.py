@@ -18,7 +18,10 @@ seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 s = Server()
 import os
 va = os.environ.get('MC_VIEW_ANGLE')
-g = ReachGold(s, seed=seed, view_angle=float(va) if va else None, radius=(2.0, float(os.environ.get('MC_MAX_DIST', '5'))))
+g = ReachGold(s, seed=seed, view_angle=float(va) if va else None, radius=(2.0, float(os.environ.get('MC_MAX_DIST', '5'))),
+              fov=float(os.environ.get('MC_FOV', '70')), turn_degrees=float(os.environ.get('MC_TURN', '22.5')))
+RANDOM = os.environ.get('MC_RANDOM') == '1'   # random play on the same episodes (a baseline)
+rand = np.random.default_rng(seed + 99)
 b = Brain.load(path, quiet=True)
 a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
 log, t0 = [], time.perf_counter()
@@ -28,7 +31,7 @@ counts, blocked, looks = np.zeros(g.n_actions, int), 0, []
 try:
     obs = g.reset()
     while len(log) < episodes:
-        act = a.begin_turn(obs)
+        act = int(rand.integers(g.n_actions)) if RANDOM else a.begin_turn(obs)
         before = g.last["pos"]
         obs, r, done, info = g.step(act)
         counts[int(act)] += 1
@@ -36,14 +39,16 @@ try:
             blocked += 1   # a forward move that went nowhere (into a wall)
         if getattr(a, "gaze_choices", None):
             looks.append(a.gaze_choices[-1][0])
-        a.episode_over = bool(done)
-        a.finish_turn(r, info)
+        if not RANDOM:
+            a.episode_over = bool(done)
+            a.finish_turn(r, info)
         if done:
             log.append((bool(info["correct"]), info["steps"]))
             if detail:
                 detail.write(json.dumps(dict(episode=len(log), reached=bool(info["correct"]), steps=info["steps"],
                                              actions=counts.tolist(), blocked=blocked,
                                              final_distance=round(info["distance"], 2),
+                                             start_angle=round(info["start_angle"], 1),
                                              looked=round(float(np.mean(looks)), 2) if looks else None)) + "\n")
                 detail.flush()
             counts[:], blocked, looks = 0, 0, []

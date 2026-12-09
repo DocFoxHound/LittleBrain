@@ -127,7 +127,9 @@ def cue_size(brain):
         n += CATEGORY_CELLS
     if screen_on():
         g = int(os.environ.get("SCREEN_GRID", "8"))
-        n += 2 * g * g + 2
+        chans = 2 + (sum(k in brain.pos for k in ("RET.rg_on", "RET.rg_off", "RET.by"))
+                     if os.environ.get("SCREEN_COLOUR", "0") == "1" else 0)
+        n += chans * g * g + 2
     return n + (GRID * GRID if route(brain) == "both" else 0)
 
 

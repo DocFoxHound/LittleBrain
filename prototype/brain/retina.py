@@ -246,7 +246,9 @@ class Retina:
             # Goldberg 1992; Andersen et al. 1985), so the same scene gives the same map wherever the eye looks
             g = int(os.environ.get("SCREEN_GRID", "8"))
             maps = []
-            for k in ("RET.on", "RET.off"):
+            keys = ("RET.on", "RET.off") + (tuple(k for k in ("RET.rg_on", "RET.rg_off", "RET.by") if k in out)
+                                            if os.environ.get("SCREEN_COLOUR", "0") == "1" else ())
+            for k in keys:   # SCREEN_COLOUR=1 (note 129): the colour-opponent cells on the map too
                 xy = np.clip(pos[k][0], 0, 1 - 1e-6)
                 idx = (xy[:, 1] * g).astype(int) * g + (xy[:, 0] * g).astype(int)
                 tot = np.bincount(idx, weights=out[k], minlength=g * g)

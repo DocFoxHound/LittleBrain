@@ -27,15 +27,16 @@ class ReachGold(Game):
     n_actions = 4
 
     def __init__(self, server, seed=0, name="brain0", centre=(0, 0), radius=(2.0, 5.0), max_steps=40,
-                 size=(320, 180), step_ms=300, view_angle=None):
+                 size=(320, 180), step_ms=300, view_angle=None, fov=70.0, turn_degrees=22.5):
         """view_angle (degrees): place the gold within this angle of where the bot faces (a curriculum: start with
         the gold in view, widen later); None = anywhere."""
         self.view_angle = view_angle
+        self.turn = math.radians(turn_degrees)
         self.server, self.name, self.rng = server, name, np.random.default_rng(seed)
         self.centre, self.radius, self.max_steps, self.step_ms = centre, radius, max_steps, step_ms
         self.chance = None
         self.bot = Bot(name)
-        self.view = Renderer(*size)
+        self.view = Renderer(*size, fov=fov)
         self.gold = None
         self.server.command("gamerule doDaylightCycle false")
         self.server.command("time set noon")
@@ -81,6 +82,10 @@ class ReachGold(Game):
         self.steps = 0
         st = self._sync_world()
         self.last = st
+        fx, fz = -math.sin(st["yaw"]), -math.cos(st["yaw"])
+        gx, gz = self.gold[0] + 0.5 - st["pos"][0], self.gold[1] + 0.5 - st["pos"][2]
+        n = math.hypot(gx, gz) or 1.0
+        self.start_angle = math.degrees(math.acos(max(-1.0, min(1.0, (fx * gx + fz * gz) / n))))
         return Observation(self._frame(st), body={"from_home": 1.0})
 
     def _distance(self, st):
@@ -93,9 +98,9 @@ class ReachGold(Game):
         if a == 0:
             self.bot.act(ms=self.step_ms, forward=True)
         elif a == 1:
-            self.bot.act(ms=60, turn=TURN)
+            self.bot.act(ms=60, turn=self.turn)
         elif a == 2:
-            self.bot.act(ms=60, turn=-TURN)
+            self.bot.act(ms=60, turn=-self.turn)
         else:
             self.bot.act(ms=self.step_ms, forward=True, jump=True)
         st = self.bot.state()
@@ -107,7 +112,7 @@ class ReachGold(Game):
         reached = d < 1.6
         timeout = self.steps >= self.max_steps
         info = {"correct": reached, "distance": d, "steps": self.steps, "timeout": timeout and not reached,
-                "done": reached or timeout}
+                "done": reached or timeout, "start_angle": self.start_angle}
         return (Observation(self._frame(st), motion=[(turned, moved)]), 1.0 if reached else 0.0,
                 reached or timeout, info)
 
