@@ -195,6 +195,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 122. [Minecraft vision bottleneck](notes/129-minecraft-vision-bottleneck.md): the brain's visual input barely says where the gold is, so it cannot learn to turn toward it
 123. [Priority map](notes/130-minecraft-priority-map.md): neither the colliculus nor a bottom-up priority map aims the eye at the gold (no yellow channel; the coloured walls out-shout it)
 124. [Learned attention](notes/131-learned-attention.md): the eye learns to find the gold (yellow template, attention on it 0.44); turning toward it not yet learned
+125. [Orienting reflex](notes/132-orienting-reflex.md): an innate turn toward attended, template-matching things; reach-the-gold 0.42 (random ~0.32; behind 0.31 vs 0.08)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

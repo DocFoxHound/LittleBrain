@@ -26,6 +26,7 @@ RANDOM = os.environ.get('MC_RANDOM') == '1'   # random play on the same episodes
 rand = np.random.default_rng(seed + 99)
 b = Brain.load(path, quiet=True)
 a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
+a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))   # for the orienting reflex
 log, t0 = [], time.perf_counter()
 import os
 detail = open(os.environ["MC_LOG"], "w") if os.environ.get("MC_LOG") else None

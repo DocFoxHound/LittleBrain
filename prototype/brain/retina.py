@@ -247,6 +247,8 @@ class Retina:
         i = int(self._attn_rng.choice(p.size, p=p / p.sum()))
         iy, ix = divmod(i, gx)
         self.attn_choice = (feat[iy, ix].copy(), mean.copy())
+        # how well the attended place matches the template (0-1), and whether there is a template at all
+        self.attn_match = float(top[iy, ix] / (top.max() + 1e-9)) if np.linalg.norm(tmpl) > 0.5 else 0.0
         # what is straight ahead, low in the view (where an object being reached or touched is), and the frame mean
         self.attn_ahead = (feat[int(gy * 0.55):int(gy * 0.95), int(gx * 0.35):int(gx * 0.65)].reshape(-1, 3).mean(0),
                            mean.copy())

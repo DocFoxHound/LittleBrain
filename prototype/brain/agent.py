@@ -346,6 +346,7 @@ class BrainAgent:
                 if target is not None:   # the colliculus bursts: look there (once per look)
                     # attention goes there whether or not the eye follows (covert attention, note 131)
                     self.attended = (float(target[0]), float(target[1]))
+                    self.attended_match = float(getattr(self.eye, "attn_match", 0.0))
                     self._gaze_code(self.attended[0])
                     ch_ = getattr(self.eye, "attn_choice", None)   # the attended place's features, kept now: later
                     self.attn_feat = None if ch_ is None else (ch_[0].copy(), ch_[1].copy())   # blank frames reset it
@@ -459,6 +460,16 @@ class BrainAgent:
         release = -np.mean(gpi, 0)
         if self.plan_bonus is not None and len(self.plan_bonus) == len(release):
             release = release + self.plan_bonus   # the imagined outcomes bias the choice (note 96)
+        orient = getattr(self, "orient_actions", None)
+        if orient is not None and os.environ.get("ORIENT", "0") == "1" and getattr(self, "attended", None) is not None:
+            # the innate orienting reflex (note 132): attention on something that matches what has paid before, off
+            # to one side, turns the body that way (the colliculus driving head and body orienting); the learned
+            # action values can still override it
+            off = self.attended[0] - 0.5
+            if abs(off) > float(os.environ.get("ORIENT_MARGIN", "0.12")):
+                bonus = float(os.environ.get("ORIENT_GAIN", "0.3")) * getattr(self, "attended_match", 0.0)
+                release = release.copy()
+                release[orient[0] if off < 0 else orient[1]] += bonus
         if self.bias_lr > 0 and not self.wm_moving:
             # (not when the character moves: there the buttons are directions, and the planner chooses them)
             # each button's learned baseline (note 112): lets one button be right in two situations whose centred
