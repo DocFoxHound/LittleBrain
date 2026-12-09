@@ -76,7 +76,7 @@ class BrainAgent:
         self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "1") == "1"   # off in notes 106-112; learned, gaze-aware eye movements by default since note 113
         self.saccade_at, self.gaze_log = 6, []
         # the superficial layer's visual burst is read on the step the picture arrives (note 110)
-        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "sup") == "sup" else 1
+        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "sup") in ("sup", "priority") else 1
         # learned gaze (note 111): the basal ganglia gate each collicular burst, look there or hold the gaze, and learn
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)

@@ -468,6 +468,12 @@ def saccade_target(brain, retina, min_rate=0.15, contrast=3.0):
     the fovea warp, or None."""
     import os
     from retina import GAMMA
+    if os.environ.get("SACCADE_READ", "sup") == "priority":
+        # the priority map's peak (note 130), when it stands out clearly enough
+        p = getattr(retina, "priority", None)
+        if p is None or p[2] < float(os.environ.get("PRIORITY_MIN", "4")):
+            return None
+        return np.array([p[0], p[1]])
     if os.environ.get("SACCADE_READ", "sup") == "sup" and "SC.sup" in brain.g:   # default since note 113
         # the visual burst of the superficial layer, read by vector averaging over the whole active population in
         # visual-field coordinates (express saccades; Lee, Rohrer & Sparks 1988): note 110. The deep layer's map

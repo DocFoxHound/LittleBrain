@@ -182,6 +182,37 @@ class Retina:
             self._still_screen = s.copy() if s is not None else None
         return out
 
+    def _priority(self, out, pos, gx=40, gy=24):
+        """A priority map (note 130): where something stands out from its surroundings, in brightness or colour, as
+        the parietal and frontal eye fields' maps that feed the superior colliculus (Itti & Koch 2001; Bisley &
+        Goldberg 2010). Each retina channel binned by where its cells look on the screen, its local excess over a
+        wide surround taken, and each channel normalised so that one strong peak counts for more than activity
+        everywhere; summed, the peak is where to look. Returns (x, y, how far the peak stands out), image coords."""
+        total = np.zeros((gy, gx))
+        k1 = np.array([1, 4, 6, 4, 1], float) / 16
+        def blur(m, times):
+            for _ in range(times):
+                m = np.apply_along_axis(lambda r: np.convolve(r, k1, mode="same"), 1, m)
+                m = np.apply_along_axis(lambda c: np.convolve(c, k1, mode="same"), 0, m)
+            return m
+        for k in ("RET.on", "RET.off", "RET.rg_on", "RET.rg_off", "RET.by"):
+            if k not in out:
+                continue
+            xy = np.clip(pos[k][0], 0, 1 - 1e-6)
+            idx = (xy[:, 1] * gy).astype(int) * gx + (xy[:, 0] * gx).astype(int)
+            cnt = np.bincount(idx, minlength=gx * gy)
+            m = (np.bincount(idx, weights=out[k], minlength=gx * gy) / np.maximum(cnt, 1)).reshape(gy, gx)
+            m = np.maximum(blur(m, 1) - blur(m, 6), 0.0)          # centre minus a wide surround
+            mx = m.max()
+            if mx <= 1e-9:
+                continue
+            m = m / mx
+            total += m * (1.0 - m.mean()) ** 2                     # a lone peak counts most (Itti & Koch's N)
+        if total.max() <= 0:
+            return None
+        iy, ix = np.unravel_index(np.argmax(total), total.shape)
+        return ((ix + 0.5) / gx, (iy + 0.5) / gy, float(total.max() / (total.mean() + 1e-9)))
+
     def _compute(self, image, blank=False):
         frame_id = id(image)   # the caller's frame (before any conversion), for the once-per-frame cache
         image = np.asarray(image, np.float32)
@@ -240,6 +271,8 @@ class Retina:
         if self.edges.ok:
             out.update(self.edges(out))
         import os
+        if os.environ.get("SACCADE_READ", "sup") == "priority":
+            self.priority = self._priority(out, pos)
         if os.environ.get("GAZE_AWARE", "1") == "1" and "RET.on" in out and "RET.off" in out:   # default since note 113
             # a spatiotopic map (note 112): each cell's response placed where its field lies on the screen, which the
             # brain knows from a copy of the eye's position (parietal remapping and gain fields; Duhamel, Colby &
