@@ -27,7 +27,10 @@ class ReachGold(Game):
     n_actions = 4
 
     def __init__(self, server, seed=0, name="brain0", centre=(0, 0), radius=(2.0, 5.0), max_steps=40,
-                 size=(320, 180), step_ms=300):
+                 size=(320, 180), step_ms=300, view_angle=None):
+        """view_angle (degrees): place the gold within this angle of where the bot faces (a curriculum: start with
+        the gold in view, widen later); None = anywhere."""
+        self.view_angle = view_angle
         self.server, self.name, self.rng = server, name, np.random.default_rng(seed)
         self.centre, self.radius, self.max_steps, self.step_ms = centre, radius, max_steps, step_ms
         self.chance = None
@@ -62,12 +65,19 @@ class ReachGold(Game):
         cx, cz = self.centre
         if self.gold is not None:
             self.server.command(f"setblock {self.gold[0]} {GROUND_Y} {self.gold[1]} minecraft:air")
-        ang = self.rng.uniform(0, 2 * math.pi)
-        dist = self.rng.uniform(*self.radius)
-        self.gold = (int(round(cx + dist * math.cos(ang))), int(round(cz + dist * math.sin(ang))))
-        self.server.command(f"setblock {self.gold[0]} {GROUND_Y} {self.gold[1]} minecraft:gold_block")
         face = self.rng.uniform(-180, 180)
         self.server.command(f"tp {self.name} {cx + 0.5} {GROUND_Y} {cz + 0.5} {face:.1f} 0", wait=0.4)
+        dist = self.rng.uniform(*self.radius)
+        if self.view_angle is None:
+            ang = self.rng.uniform(0, 2 * math.pi)
+            dx, dz = math.cos(ang), math.sin(ang)
+        else:   # within view_angle of the way the bot faces (Mineflayer yaw: facing (-sin yaw, -cos yaw))
+            yaw = self.bot.state()["yaw"] + math.radians(self.rng.uniform(-self.view_angle, self.view_angle))
+            dx, dz = -math.sin(yaw), -math.cos(yaw)
+        self.gold = (int(math.floor(cx + 0.5 + dist * dx)), int(math.floor(cz + 0.5 + dist * dz)))
+        if self.gold == (cx, cz):
+            self.gold = (cx + 2, cz)
+        self.server.command(f"setblock {self.gold[0]} {GROUND_Y} {self.gold[1]} minecraft:gold_block")
         self.steps = 0
         st = self._sync_world()
         self.last = st

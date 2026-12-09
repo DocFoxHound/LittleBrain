@@ -162,7 +162,9 @@ class BrainAgent:
             # The planner always steers. Tried (note 97): scaling it by how much its values differ, and only once
             # something rewarding was found (WM_GATE=1)
             gate = (not wm.rewarded) and os.environ.get("WM_GATE", "0") == "1"
-            self.plan_bonus = None if gate else self.wm_beta * (q - q.mean())
+            bonus = None if (gate or self.wm_beta == 0) else self.wm_beta * (q - q.mean())
+            # a planner weight of 0 means no planner input at all, and a non-finite plan is dropped (note 128)
+            self.plan_bonus = bonus if (bonus is None or np.all(np.isfinite(bonus))) else None
 
     def sleep_replay(self, passes=3, gain=0.5, actor=None):
         """Replay the day's episodes in sleep (note 105), each from its end back to its start (reverse replay after

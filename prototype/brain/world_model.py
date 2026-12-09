@@ -49,7 +49,9 @@ class WorldModel:
 
     @staticmethod
     def _norm(phi):
-        return float(phi @ phi) + 1e-6
+        # floored (note 128): when the place code goes nearly silent (outside the area its fields cover, e.g. a
+        # Minecraft room wider than the code's span) phi / (phi . phi) grew without bound and the values overflowed
+        return max(float(phi @ phi), 0.05)
 
     def value(self, phi):
         """How good a place is now: plain value plus each outcome still ahead, weighted by how much it is wanted."""

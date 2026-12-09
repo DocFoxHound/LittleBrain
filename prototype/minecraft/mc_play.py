@@ -16,7 +16,9 @@ from mc_games import ReachGold                    # noqa: E402
 path, episodes = sys.argv[1], int(sys.argv[2])
 seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 s = Server()
-g = ReachGold(s, seed=seed)
+import os
+va = os.environ.get('MC_VIEW_ANGLE')
+g = ReachGold(s, seed=seed, view_angle=float(va) if va else None, radius=(2.0, float(os.environ.get('MC_MAX_DIST', '5'))))
 b = Brain.load(path, quiet=True)
 a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
 log, t0 = [], time.perf_counter()
