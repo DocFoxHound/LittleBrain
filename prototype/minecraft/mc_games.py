@@ -1,0 +1,105 @@
+"""Minecraft tasks as LittleBrain games (note 127): the same reset/step interface as prototype/games, so BrainAgent plays
+them unchanged. The brain sees the bot's first-person view (render.py) and feels its own turns and steps (obs.motion,
+for the head-direction and grid cells, note 83).
+
+ReachGold: in a walled room (16 x 16, a different wool colour on each wall), the bot starts at the centre facing a
+random way; a gold block stands 2-5 blocks away. Reach it (within
+1.6 blocks) for +1; 40 steps at most. Actions: forward, turn left, turn right (22.5°), jump forward.
+"""
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from games.core import Game, Observation   # noqa: E402
+from bot import Bot                          # noqa: E402
+from render import Renderer                  # noqa: E402
+
+GROUND_Y = -60          # the flat world's surface (blocks stand on y = -61)
+TURN = math.pi / 8
+
+
+class ReachGold(Game):
+    action_names = ("forward", "turn left", "turn right", "jump forward")
+    n_actions = 4
+
+    def __init__(self, server, seed=0, name="brain0", centre=(0, 0), radius=(2.0, 5.0), max_steps=40,
+                 size=(320, 180), step_ms=300):
+        self.server, self.name, self.rng = server, name, np.random.default_rng(seed)
+        self.centre, self.radius, self.max_steps, self.step_ms = centre, radius, max_steps, step_ms
+        self.chance = None
+        self.bot = Bot(name)
+        self.view = Renderer(*size)
+        self.gold = None
+        self.server.command("gamerule doDaylightCycle false")
+        self.server.command("time set noon")
+        self._build_room()
+
+    def _build_room(self, half=8):
+        """A walled room around the centre, a different wool on each side (landmarks to tell direction by)."""
+        cx, cz = self.centre
+        y0, y1 = GROUND_Y, GROUND_Y + 1
+        self.server.command(f"fill {cx - half} {y0} {cz - half} {cx + half} {y1 + 2} {cz + half} minecraft:air")
+        walls = {"north": (cx - half, cz - half, cx + half, cz - half, "blue_wool"),
+                 "south": (cx - half, cz + half, cx + half, cz + half, "white_wool"),
+                 "west": (cx - half, cz - half, cx - half, cz + half, "lime_wool"),
+                 "east": (cx + half, cz - half, cx + half, cz + half, "red_wool")}
+        for x1, z1, x2, z2, block in walls.values():
+            self.server.command(f"fill {x1} {y0} {z1} {x2} {y1} {z2} minecraft:{block}")
+
+    def _frame(self, st):
+        return self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
+
+    def _sync_world(self):
+        st = self.bot.state()
+        self.view.set_world(self.bot.grid(r=16, down=4, up=12), ground_y=GROUND_Y)
+        return st
+
+    def reset(self):
+        cx, cz = self.centre
+        if self.gold is not None:
+            self.server.command(f"setblock {self.gold[0]} {GROUND_Y} {self.gold[1]} minecraft:air")
+        ang = self.rng.uniform(0, 2 * math.pi)
+        dist = self.rng.uniform(*self.radius)
+        self.gold = (int(round(cx + dist * math.cos(ang))), int(round(cz + dist * math.sin(ang))))
+        self.server.command(f"setblock {self.gold[0]} {GROUND_Y} {self.gold[1]} minecraft:gold_block")
+        face = self.rng.uniform(-180, 180)
+        self.server.command(f"tp {self.name} {cx + 0.5} {GROUND_Y} {cz + 0.5} {face:.1f} 0", wait=0.4)
+        self.steps = 0
+        st = self._sync_world()
+        self.last = st
+        return Observation(self._frame(st), body={"from_home": 1.0})
+
+    def _distance(self, st):
+        x, _, z = st["pos"]
+        return math.hypot(x - (self.gold[0] + 0.5), z - (self.gold[1] + 0.5))
+
+    def step(self, action):
+        a = int(action)
+        before = self.last
+        if a == 0:
+            self.bot.act(ms=self.step_ms, forward=True)
+        elif a == 1:
+            self.bot.act(ms=60, turn=TURN)
+        elif a == 2:
+            self.bot.act(ms=60, turn=-TURN)
+        else:
+            self.bot.act(ms=self.step_ms, forward=True, jump=True)
+        st = self.bot.state()
+        self.last = st
+        self.steps += 1
+        moved = math.hypot(st["pos"][0] - before["pos"][0], st["pos"][2] - before["pos"][2])
+        turned = (st["yaw"] - before["yaw"] + math.pi) % (2 * math.pi) - math.pi
+        d = self._distance(st)
+        reached = d < 1.6
+        timeout = self.steps >= self.max_steps
+        info = {"correct": reached, "distance": d, "steps": self.steps, "timeout": timeout and not reached,
+                "done": reached or timeout}
+        return (Observation(self._frame(st), motion=[(turned, moved)]), 1.0 if reached else 0.0,
+                reached or timeout, info)
+
+    def close(self):
+        self.bot.close()
