@@ -88,6 +88,19 @@ class ReachGold(Game):
         self.start_angle = math.degrees(math.acos(max(-1.0, min(1.0, (fx * gx + fz * gz) / n))))
         return Observation(self._frame(st), body={"from_home": 1.0})
 
+    def gold_screen_x(self, st):
+        """Where the gold's centre is across the view (0 left, 1 right), or None if it is out of view."""
+        fx, fz = -math.sin(st["yaw"]), -math.cos(st["yaw"])
+        rx, rz = -fz, fx      # the view's right-hand direction... (checked below by sign)
+        gx, gz = self.gold[0] + 0.5 - st["pos"][0], self.gold[1] + 0.5 - st["pos"][2]
+        ahead = fx * gx + fz * gz
+        if ahead <= 0.1:
+            return None
+        side = (math.cos(st["yaw"]) * gx - math.sin(st["yaw"]) * gz) / ahead    # +: to the right
+        half = math.tan(math.radians(self.view.fov) / 2) * self.view.W / self.view.H
+        x = 0.5 + 0.5 * side / half
+        return x if 0.0 <= x <= 1.0 else None
+
     def _distance(self, st):
         x, _, z = st["pos"]
         return math.hypot(x - (self.gold[0] + 0.5), z - (self.gold[1] + 0.5))

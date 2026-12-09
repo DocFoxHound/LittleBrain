@@ -76,7 +76,8 @@ class BrainAgent:
         self.saccades = self.eye is not None and "SC.deep" in brain.g and os.environ.get("VISION_SACCADES", "1") == "1"   # off in notes 106-112; learned, gaze-aware eye movements by default since note 113
         self.saccade_at, self.gaze_log = 6, []
         # the superficial layer's visual burst is read on the step the picture arrives (note 110)
-        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "sup") in ("sup", "priority") else 1
+        self.saccade_from = 0 if os.environ.get("SACCADE_READ", "sup") in ("sup", "priority", "learned") else 1
+        self.looked_at = self.attended = None
         # learned gaze (note 111): the basal ganglia gate each collicular burst, look there or hold the gaze, and learn
         # from dopamine which pays in this situation (caudate -> SNr -> SC; Hikosaka, Takikawa & Kawagoe 2000).
         # Saccades shorter than SACCADE_MIN are not made (no jitter on a centred picture)
@@ -288,6 +289,9 @@ class BrainAgent:
         moved = False
         if self.eye is not None:
             self.eye.look_at((0.5, 0.5))   # fixate the centre
+            self.looked_at = self.attended = self.attn_feat = self.attn_ahead = None
+            if os.environ.get("GAZE_CODE", "0") == "1":
+                self._gaze_code(None)
         x, gpi, feats = self._retina(image), [], []
         sensed = []   # vision brains: the striatum's sensory input integrated over the read window (note 74)
         cat_seen = []   # the category cells' input and activity over the read window (note 109)
@@ -340,12 +344,20 @@ class BrainAgent:
                 from vision import saccade_target
                 target = saccade_target(self.b, self.eye)
                 if target is not None:   # the colliculus bursts: look there (once per look)
+                    # attention goes there whether or not the eye follows (covert attention, note 131)
+                    self.attended = (float(target[0]), float(target[1]))
+                    self._gaze_code(self.attended[0])
+                    ch_ = getattr(self.eye, "attn_choice", None)   # the attended place's features, kept now: later
+                    self.attn_feat = None if ch_ is None else (ch_[0].copy(), ch_[1].copy())   # blank frames reset it
+                    ah_ = getattr(self.eye, "attn_ahead", None)
+                    self.attn_ahead = None if ah_ is None else (ah_[0].copy(), ah_[1].copy())
                     amp = float(np.linalg.norm(np.asarray(target) - self.eye.gaze))
                     go = amp >= self.saccade_min
                     if go and self.gaze_learn:
                         go = self._gaze_gate(target)
                     if go:
                         self.eye.look_at(target)
+                        self.looked_at = (float(target[0]), float(target[1]))
                     moved = True
                 if moved or s == self.saccade_at:
                     self.gaze_log.append(tuple(self.eye.gaze))
@@ -607,6 +619,17 @@ class BrainAgent:
         self.pending = action, retina
         return action
 
+    def _gaze_code(self, x):
+        """Where the eye went (note 131, the orienting signal): 7 Gaussian bins over its horizontal offset from the
+        centre, plus one unit for 'no saccade' (x = None); read by the striatum as its own territory (GAZE_CODE=1)."""
+        c = np.zeros(8, np.float32)
+        if x is None:
+            c[7] = 1.0
+        else:
+            centres = np.linspace(0.05, 0.95, 7)
+            c[:7] = np.exp(-((x - centres) ** 2) / (2 * 0.08 ** 2))
+        self.b._gaze_code = c
+
     def _gaze_context(self, target):
         if os.environ.get("GAZE_CONTEXT", "full") == "target":
             # only where the burst points, and a constant: the gate learns fast whether looking pays here, shared
@@ -673,6 +696,23 @@ class BrainAgent:
             # An unapplied motor command leaves the observed context in working memory.
             self.b.hold_context = True
         self.last_rpe = self.outcome(retina, action, reward)
+        ch = getattr(self, "attn_feat", None)
+        if float(reward) > 0 and getattr(self, "attn_ahead", None) is not None:
+            # a reward is credited to the object being reached, straight ahead (as an animal learns what its food looks
+            # like from what it is eating), not to wherever attention happened to be
+            ch = self.attn_ahead
+        if (self.learn and ch is not None and self.attended is not None and os.environ.get("SACCADE_READ") == "learned"
+                and (float(self.last_rpe) > 0 or os.environ.get("ATTN_NEG", "0") == "1")):
+            # only better-than-expected outcomes teach it by default (note 131): the many slightly negative errors of
+            # unrewarded steps otherwise erased what the rare rewards taught
+            # value-driven attention (note 131): what the eye fixated before a better-than-expected outcome becomes
+            # worth looking at (and worse-than-expected less so)
+            f, mean = ch
+            tm = getattr(self.b, "attn_template", None)
+            tm = np.zeros(3) if tm is None else np.asarray(tm, float)
+            tm = tm + float(os.environ.get("ATTN_LR", "2.0")) * float(self.last_rpe) * (f - mean)
+            nrm = np.linalg.norm(tm)
+            self.b.attn_template = (tm * min(1.0, 5.0 / nrm) if nrm > 0 else tm).astype(np.float32)
         if self.bias_lr > 0 and not self.wm_moving and self.learn and getattr(self.b, "action_bias", None) is not None:
             self.b.action_bias[int(action)] += self.bias_lr * float(self.last_rpe)
             done_b = self.episode_over or bool(self.last_info.get("done", False))

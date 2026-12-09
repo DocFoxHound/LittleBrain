@@ -22,6 +22,8 @@ Downstream visual areas inherit the magnification because they sit on the same m
 Contrast is divided by local mean light (Weber adaptation) and squashed to firing rates in [0, 1].
 """
 
+import os
+
 import numpy as np
 
 GAMMA = 2.0            # foveal magnification: field radius = map radius ** GAMMA
@@ -72,6 +74,8 @@ class Retina:
         self.gaze, self.extent = np.array(gaze, np.float64), float(extent)
         self.keys = [k for k in CHANNELS if k in brain.pos]
         self.prev = None
+        self._attn_rng = np.random.default_rng(int(getattr(brain, "seed_", 0) or 0) + 31337)
+        self.attn_choice = None
         from edges import EdgeCells
         self.edges = EdgeCells(brain)   # V1 edge cells, if the brain has them (note 85)
         self.geo = {}
@@ -182,7 +186,7 @@ class Retina:
             self._still_screen = s.copy() if s is not None else None
         return out
 
-    def _priority(self, out, pos, gx=40, gy=24):
+    def _priority(self, out, pos, gx=40, gy=24, full=False):
         """A priority map (note 130): where something stands out from its surroundings, in brightness or colour, as
         the parietal and frontal eye fields' maps that feed the superior colliculus (Itti & Koch 2001; Bisley &
         Goldberg 2010). Each retina channel binned by where its cells look on the screen, its local excess over a
@@ -208,10 +212,45 @@ class Retina:
                 continue
             m = m / mx
             total += m * (1.0 - m.mean()) ** 2                     # a lone peak counts most (Itti & Koch's N)
+        if full:
+            return total if total.max() > 0 else None
         if total.max() <= 0:
             return None
         iy, ix = np.unravel_index(np.argmax(total), total.shape)
         return ((ix + 0.5) / gx, (iy + 0.5) / gy, float(total.max() / (total.mean() + 1e-9)))
+
+    def _learned_priority(self, out, pos, L, M, S, gx=40, gy=24):
+        """Learned attention (note 131): bottom-up salience plus how well each place matches a learned template of
+        features worth looking at (value-driven attention, Anderson et al. 2011; the attentional template of
+        Desimone & Duncan 1995). Features per place: signed red-green, blue-yellow and brightness from the cones (so
+        yellow is a real signal, unlike the blue-ON cells). The eye picks a place by a softmax over the priority (it
+        still explores); the chosen place's features are kept so the agent can teach the template from the outcome."""
+        bu = self._priority(out, pos, gx, gy, full=True)
+        h, w = L.shape
+        def bins(img):
+            ys, xs = (np.arange(gy + 1) * h) // gy, (np.arange(gx + 1) * w) // gx
+            c = np.add.reduceat(np.add.reduceat(img, ys[:-1], axis=0), xs[:-1], axis=1)
+            return c / np.outer(np.diff(ys), np.diff(xs))
+        Lb, Mb, Sb = bins(L), bins(M), bins(S)
+        feat = np.stack([Lb - Mb, Sb - 0.5 * (Lb + Mb), 0.5 * (Lb + Mb)], -1)       # gy x gx x 3
+        mean = feat.reshape(-1, 3).mean(0)
+        tmpl = getattr(self.b, "attn_template", None)
+        tmpl = np.zeros(3) if tmpl is None else np.asarray(tmpl, float)
+        top = np.maximum((feat - mean) @ tmpl, 0.0)
+        pri = np.zeros((gy, gx))
+        if bu is not None:
+            pri += 0.3 * bu / (bu.max() + 1e-9)
+        if top.max() > 0:
+            pri += top / top.max()
+        tau = float(os.environ.get("ATTN_TAU", "0.08"))
+        p = np.exp((pri - pri.max()) / tau).ravel()
+        i = int(self._attn_rng.choice(p.size, p=p / p.sum()))
+        iy, ix = divmod(i, gx)
+        self.attn_choice = (feat[iy, ix].copy(), mean.copy())
+        # what is straight ahead, low in the view (where an object being reached or touched is), and the frame mean
+        self.attn_ahead = (feat[int(gy * 0.55):int(gy * 0.95), int(gx * 0.35):int(gx * 0.65)].reshape(-1, 3).mean(0),
+                           mean.copy())
+        return ((ix + 0.5) / gx, (iy + 0.5) / gy, float(pri.max() / (pri.mean() + 1e-9)))
 
     def _compute(self, image, blank=False):
         frame_id = id(image)   # the caller's frame (before any conversion), for the once-per-frame cache
@@ -271,8 +310,11 @@ class Retina:
         if self.edges.ok:
             out.update(self.edges(out))
         import os
-        if os.environ.get("SACCADE_READ", "sup") == "priority":
+        mode = os.environ.get("SACCADE_READ", "sup")
+        if mode == "priority":
             self.priority = self._priority(out, pos)
+        elif mode == "learned":
+            self.priority = self._learned_priority(out, pos, L, M, S)
         if os.environ.get("GAZE_AWARE", "1") == "1" and "RET.on" in out and "RET.off" in out:   # default since note 113
             # a spatiotopic map (note 112): each cell's response placed where its field lies on the screen, which the
             # brain knows from a copy of the eye's position (parietal remapping and gain fields; Duhamel, Colby &

@@ -17,7 +17,7 @@ _feeds _in_ref _log _posx _quiet _ravg _stats _vbar ablated adapt_rate amygdala_
 cem_base clear_context_steps clock da_base device dopamine_group dormant every food_afferents g
 hold_context homeo_rule homeo_skip homeo_speed homeostasis index kernels kwta last_arousal
 _pmemo last_dopamine lod_frac lod_patience lod_skipped lod_total long_fraction max_scale n_neurons
-n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions
+n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions attn_template _gaze_code
 """.split())
 SCHEMA[SynapseBank] = set("""
 ach_suppress branch_open cascade conductance_floor elig fast gain heterosynaptic learn_mask long
