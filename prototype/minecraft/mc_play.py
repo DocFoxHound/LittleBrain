@@ -22,15 +22,31 @@ g = ReachGold(s, seed=seed, view_angle=float(va) if va else None, radius=(2.0, f
 b = Brain.load(path, quiet=True)
 a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
 log, t0 = [], time.perf_counter()
+import os
+detail = open(os.environ["MC_LOG"], "w") if os.environ.get("MC_LOG") else None
+counts, blocked, looks = np.zeros(g.n_actions, int), 0, []
 try:
     obs = g.reset()
     while len(log) < episodes:
         act = a.begin_turn(obs)
+        before = g.last["pos"]
         obs, r, done, info = g.step(act)
+        counts[int(act)] += 1
+        if int(act) in (0, 3) and np.hypot(g.last["pos"][0] - before[0], g.last["pos"][2] - before[2]) < 0.2:
+            blocked += 1   # a forward move that went nowhere (into a wall)
+        if getattr(a, "gaze_choices", None):
+            looks.append(a.gaze_choices[-1][0])
         a.episode_over = bool(done)
         a.finish_turn(r, info)
         if done:
             log.append((bool(info["correct"]), info["steps"]))
+            if detail:
+                detail.write(json.dumps(dict(episode=len(log), reached=bool(info["correct"]), steps=info["steps"],
+                                             actions=counts.tolist(), blocked=blocked,
+                                             final_distance=round(info["distance"], 2),
+                                             looked=round(float(np.mean(looks)), 2) if looks else None)) + "\n")
+                detail.flush()
+            counts[:], blocked, looks = 0, 0, []
             if len(log) % 10 == 0:
                 last = log[-10:]
                 print(json.dumps(dict(episodes=len(log), reached=round(float(np.mean([x[0] for x in last])), 2),

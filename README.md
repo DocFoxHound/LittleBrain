@@ -191,7 +191,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 118. [Speed defaults](notes/125-speed-defaults.md): 12-step look, phasic dopamine and sensory idling by default; today's brain 0.37 s per decision, capped 1M 1.52 s
 119. [Minecraft setup](notes/126-minecraft-setup.md): a local 26.1 training server and a bot that moves; the browser-based first-person view failed
 120. [Minecraft eyes and first task](notes/127-minecraft-eyes-first-task.md): our own GPU renderer with Minecraft's textures (0.3 ms per frame); reach-the-gold-block task; the first run did not learn
-121. [Reach-the-gold runs](notes/128-minecraft-reach-gold-runs.md): with the planner off the brain learns to reach the gold (0.5-0.6, chance 0.1), then loses it; a world-model overflow fixed
+121. [Reach-the-gold runs](notes/128-minecraft-reach-gold-runs.md): the brain walks to gold it can see (0.88) but never learned to search for it (0.00 when behind); a world-model overflow fixed
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
