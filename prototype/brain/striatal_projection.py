@@ -129,6 +129,8 @@ def cue_size(brain):
         n += 8
     if os.environ.get("GOAL_CODE", "0") == "1":
         n += int(os.environ.get("GOAL_COUNT", "12"))
+    if os.environ.get("HELD_CODE", "0") == "1":
+        n += 4 * int(os.environ.get("HELD_COUNT", "5"))
     if screen_on():
         g = int(os.environ.get("SCREEN_GRID", "8"))
         chans = 2 + (sum(k in brain.pos for k in ("RET.rg_on", "RET.rg_off", "RET.by"))
@@ -271,6 +273,13 @@ def visual_activity(brain):
             brain._segments.append((start, start + int(code.size)))
             brain._segment_names.append("goal")
             cortical = xp.concatenate([cortical, xp.asarray(code)])
+        if os.environ.get("HELD_CODE", "0") == "1" and getattr(brain, "_held_code", None) is not None:
+            # how much is carried (note 134): its own territory
+            code = (np.asarray(brain._held_code, np.float32) / np.sqrt(len(bounds))).astype(np.float32)
+            start = n + int(cortical.size)
+            brain._segments.append((start, start + int(code.size)))
+            brain._segment_names.append("held")
+            cortical = xp.concatenate([cortical, xp.asarray(code)])
         if os.environ.get("GAZE_CODE", "0") == "1" and getattr(brain, "_gaze_code", None) is not None:
             # where the eye went (note 131): the orienting signal, its own territory
             code = (np.asarray(brain._gaze_code, np.float32) / np.sqrt(len(bounds))).astype(np.float32)
@@ -398,7 +407,7 @@ def _territories(brain, size):
     # them at once (note 77)
     names = ["thalamus"] + list(getattr(brain, "_segment_names", [])) + ["context"]
     mt = os.environ.get("STRIATUM_MT_ALONE", "1")   # 1: MT alone; 0: with the rest; both: in both (note 93)
-    alone = ("V4.P", "MEC.grid", "separated", "category", "screen", "gaze", "goal") + (("MT.L23",) if mt in ("1", "both") else ())
+    alone = ("V4.P", "MEC.grid", "separated", "category", "screen", "gaze", "goal", "held") + (("MT.L23",) if mt in ("1", "both") else ())
     own = [i for i, nm in enumerate(names[:len(idx)]) if nm in alone]
     rest = [i for i in range(len(idx)) if i not in own or (mt == "both" and names[i] == "MT.L23")]
     return [np.concatenate([idx[i] for i in rest])] + [idx[i] for i in own]

@@ -22,6 +22,12 @@ from backend import to_host, xpof
 from brainspec import action_channel
 
 
+
+def held_levels(amounts):
+    """How much of each item: 0 none, 1 one or two, 2 three or four, 3 five or more (note 134)."""
+    a = np.asarray(amounts, float)
+    return np.where(a <= 0, 0, np.where(a <= 2, 1, np.where(a <= 4, 2, 3))).astype(int)
+
 class BrainAgent:
     def __init__(self, brain, n_actions, look=20, read=16, act=4, rest=3, temperature=0.02, ach=0.6, seed=0,
                  learn=True, dopamine_gain=1.0, critic="average", critic_lr=0.3):
@@ -399,9 +405,7 @@ class BrainAgent:
                 if "holding" in body and os.environ.get("WM_BODY", "1") == "1":
                     # ...or, when the body senses what it carries (note 101), a conjunctive code of that: one pattern
                     # per combination of items held (pattern separation of a clean, low-dimensional sense)
-                    h = [int(v > 0.5) for v in body["holding"]]
-                    phi = np.zeros(2 ** len(h), np.float32)
-                    phi[sum(b_ << i for i, b_ in enumerate(h))] = 1.0
+                    phi = self._held_phi(body)
                 else:
                     phi = self._raw(self.sensory_trace, update=not td)
                 if self.wm_abs is None or self.wm_abs.n != phi.size:
@@ -582,6 +586,20 @@ class BrainAgent:
                     self.b.record_waking_outcome(rpe)
         return rpe
 
+    def _held_phi(self, body):
+        """The planner's state from what is carried: one pattern per combination (pattern separation of a clean,
+        low-dimensional sense; note 101), of present / absent, or with HELD_LEVELS=1 and counts given, of how much
+        (none, 1-2, 3-4, 5+; note 134: "enough planks left" can then be told)."""
+        if os.environ.get("HELD_LEVELS", "0") == "1" and "amounts" in body:
+            lv = held_levels(body["amounts"])
+            phi = np.zeros(4 ** len(lv), np.float32)
+            phi[int(sum(int(l_) * 4 ** i for i, l_ in enumerate(lv)))] = 1.0
+            return phi
+        h = [int(v > 0.5) for v in body["holding"]]
+        phi = np.zeros(2 ** len(h), np.float32)
+        phi[sum(b_ << i for i, b_ in enumerate(h))] = 1.0
+        return phi
+
     def begin_turn(self, obs):
         if self.pending is not None:
             raise ValueError("the previous action still needs its outcome")
@@ -597,6 +615,12 @@ class BrainAgent:
                 self.moves = True
                 if os.environ.get("WM_PLACE", "1") == "1":   # WM_PLACE=0 (note 133): no place-based planner
                     self.wm_moving = True
+        if os.environ.get("HELD_CODE", "0") == "1" and "amounts" in obs.body:
+            # how much of each thing is carried, as its own striatal territory (note 134): one unit per item and level
+            lv = held_levels(obs.body["amounts"])
+            code = np.zeros(4 * len(lv), np.float32)
+            code[4 * np.arange(len(lv)) + lv] = 1.0
+            self.b._held_code = code
         goal = obs.body.get("goal")
         if goal is not None:   # the current goal, held as the prefrontal cortex holds it (note 133)
             self.b.current_goal = str(goal)
@@ -620,9 +644,7 @@ class BrainAgent:
                 and os.environ.get("WM_BODY", "1") == "1"):
             # a body sense of what is carried is known before looking (note 101): plan now, so the plan can end
             # deliberation early once it is clear (DECIDE_EARLY)
-            h = [int(v > 0.5) for v in obs.body["holding"]]
-            phi = np.zeros(2 ** len(h), np.float32)
-            phi[sum(b_ << i for i, b_ in enumerate(h))] = 1.0
+            phi = self._held_phi(obs.body)
             if self.wm_abs is None or self.wm_abs.n != phi.size:
                 from world_model import WorldModel
                 self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,

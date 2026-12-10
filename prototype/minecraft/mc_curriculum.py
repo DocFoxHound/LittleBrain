@@ -36,6 +36,21 @@ LESSONS = [
 if os.environ.get("MC_CHOP") == "1":
     LESSONS[4:4] = [dict(name="chop a log", kind="chop", goal="oak_log", count=1, max_steps=60, cap=120),
                     dict(name="chop three logs", kind="chop", goal="oak_log", count=3, max_steps=100, cap=100)]
+# the pickaxe taught backwards (note 134): each lesson starts one step further from it, at a state on the way from
+# three logs (12 planks: table 4, sticks 2, pickaxe 3, three spare), so each lesson's start is what the next one
+# reaches and is already worth something; MC_LESSONS=pickaxe runs these
+PICKAXE_BACKWARD = [
+    dict(name="pickaxe: table standing, planks and sticks held", kind="craft", goal="wooden_pickaxe", table_placed=True,
+         start={"oak_planks": 6, "stick": 4}, max_steps=6, cap=60),
+    dict(name="pickaxe: table held, planks and sticks", kind="craft", goal="wooden_pickaxe",
+         start={"crafting_table": 1, "oak_planks": 6, "stick": 4}, max_steps=10, cap=80),
+    dict(name="pickaxe: table held, planks", kind="craft", goal="wooden_pickaxe",
+         start={"crafting_table": 1, "oak_planks": 8}, max_steps=15, cap=100),
+    dict(name="pickaxe: 12 planks", kind="craft", goal="wooden_pickaxe", start={"oak_planks": 12}, max_steps=20, cap=120),
+    dict(name="pickaxe: 3 logs", kind="craft", goal="wooden_pickaxe", start={"oak_log": 3}, max_steps=40, cap=150),
+]
+if os.environ.get("MC_LESSONS") == "pickaxe":   # one- and two-step crafting, then the pickaxe backwards
+    LESSONS = [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD
 MASTERED, WINDOW = 0.7, 20
 
 

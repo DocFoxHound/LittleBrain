@@ -87,7 +87,7 @@ class MinecraftWorld(Game):
 
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="reach", goal="gold_block", distractors=0, max_steps=40, view_angle=None,
-                              count=1, start=None, tree=False), **lesson}
+                              count=1, start=None, tree=False, table_placed=False), **lesson}
 
     # ---------------------------------------------------------------- an episode
     def reset(self):
@@ -117,6 +117,8 @@ class MinecraftWorld(Game):
             taken.append(p)
             self._tree(*p)
             self.goal_pos = p   # the trunk
+        if L.get("table_placed"):   # a crafting table already standing nearby (backward-chained lessons, note 134)
+            self.server.command(f"setblock 2 {GROUND_Y} -1 minecraft:crafting_table")
         for item, n in (L.get("start") or {}).items():
             self.server.command(f"give {self.name} minecraft:{item} {n}")
         self.steps, self.rewarded = 0, 0
@@ -134,6 +136,7 @@ class MinecraftWorld(Game):
         if self.lesson["kind"] in ("craft", "make"):
             inv = st["inventory"]
             body["holding"] = np.array([float(inv.get(k, 0) > 0) for k in HELD], np.float32)
+            body["amounts"] = np.array([float(inv.get(k, 0)) for k in HELD], np.float32)   # how many (note 134)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
 

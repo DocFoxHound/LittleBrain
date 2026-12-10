@@ -99,7 +99,12 @@ async function handle (m) {
     let use = null
     if (!recipes.length && table) { recipes = bot.recipesFor(item.id, null, 1, table); use = table }
     if (!recipes.length) return { crafted: false, why: 'no recipe with what is held' + (table ? '' : ' (no table near)') }
-    try { await bot.craft(recipes[0], 1, use); return { crafted: true } } catch (e) { return { crafted: false, why: String(e) } }
+    try {
+      await bot.craft(recipes[0], 1, use)
+      // let the server confirm before anything else: crafting again at once lost items (note 134)
+      await new Promise(r => setTimeout(r, Number(process.env.CRAFT_SETTLE_MS || 250)))
+      return { crafted: true }
+    } catch (e) { return { crafted: false, why: String(e) } }
   }
   if (m.cmd === 'place_table') {  // put a crafting table on the ground in front (note 133)
     const mcData = require('minecraft-data')(bot.version)
@@ -110,7 +115,7 @@ async function handle (m) {
     const ground = bot.blockAt(front)
     const above = bot.blockAt(front.offset(0, 1, 0))
     if (!ground || ground.name === 'air' || !above || above.name !== 'air') return { placed: false, why: 'no room' }
-    try { await bot.equip(it, 'hand'); await bot.placeBlock(ground, new Vec3(0, 1, 0)); return { placed: true } } catch (e) { return { placed: false, why: String(e) } }
+    try { await bot.equip(it, 'hand'); await bot.placeBlock(ground, new Vec3(0, 1, 0)); await new Promise(r => setTimeout(r, 250)); return { placed: true } } catch (e) { return { placed: false, why: String(e) } }
   }
   if (m.cmd === 'quit') { bot.quit(); setTimeout(() => process.exit(0), 200); return { bye: true } }
   return { error: 'unknown command ' + m.cmd }
