@@ -81,6 +81,37 @@ async function handle (m) {
     for (const k of Object.keys(ctrl)) bot.setControlState(k, false)
     return { done: true }
   }
+  if (m.cmd === 'looking_at') {
+    const b = bot.blockAtCursor(m.reach || 4.5)
+    return { block: b ? b.name : null, pos: b ? [b.position.x, b.position.y, b.position.z] : null }
+  }
+  if (m.cmd === 'dig') {   // mine a block (note 133): the one at m.pos (found by the Python side's ray), waits until it breaks
+    const b = m.pos ? bot.blockAt(new Vec3(m.pos[0], m.pos[1], m.pos[2])) : bot.blockAtCursor(m.reach || 4.5)
+    if (!b || b.name === 'air' || !bot.canDigBlock(b)) return { dug: null }
+    try { await bot.dig(b, true); return { dug: b.name, pos: [b.position.x, b.position.y, b.position.z] } } catch (e) { return { dug: null, error_: String(e) } }
+  }
+  if (m.cmd === 'craft') {  // craft one of an item, at a crafting table within reach if one is needed (note 133)
+    const mcData = require('minecraft-data')(bot.version)
+    const item = mcData.itemsByName[m.item]
+    if (!item) return { crafted: false, why: 'unknown item' }
+    const table = bot.findBlock({ matching: mcData.blocksByName.crafting_table.id, maxDistance: 4 })
+    let recipes = bot.recipesFor(item.id, null, 1, null)
+    let use = null
+    if (!recipes.length && table) { recipes = bot.recipesFor(item.id, null, 1, table); use = table }
+    if (!recipes.length) return { crafted: false, why: 'no recipe with what is held' + (table ? '' : ' (no table near)') }
+    try { await bot.craft(recipes[0], 1, use); return { crafted: true } } catch (e) { return { crafted: false, why: String(e) } }
+  }
+  if (m.cmd === 'place_table') {  // put a crafting table on the ground in front (note 133)
+    const mcData = require('minecraft-data')(bot.version)
+    const it = bot.inventory.items().find(i => i.name === 'crafting_table')
+    if (!it) return { placed: false, why: 'no table held' }
+    const yaw = bot.entity.yaw
+    const front = m.pos ? new Vec3(m.pos[0], m.pos[1], m.pos[2]) : bot.entity.position.offset(-Math.sin(yaw) * 1.6, -1, -Math.cos(yaw) * 1.6).floored()
+    const ground = bot.blockAt(front)
+    const above = bot.blockAt(front.offset(0, 1, 0))
+    if (!ground || ground.name === 'air' || !above || above.name !== 'air') return { placed: false, why: 'no room' }
+    try { await bot.equip(it, 'hand'); await bot.placeBlock(ground, new Vec3(0, 1, 0)); return { placed: true } } catch (e) { return { placed: false, why: String(e) } }
+  }
   if (m.cmd === 'quit') { bot.quit(); setTimeout(() => process.exit(0), 200); return { bye: true } }
   return { error: 'unknown command ' + m.cmd }
 }

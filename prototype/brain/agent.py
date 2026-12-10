@@ -64,6 +64,7 @@ class BrainAgent:
         # outcome before the choice and biases the basal ganglia
         self.wm, self.wm_prev, self.wm_phi, self.plan_bonus = None, None, None, None
         self.wm_moving = False   # the world model plans only in worlds where the character moves (note 97)
+        self.moves = False       # the character moves (buttons are directions): no per-button baseline (note 133)
         self.wm_abstract = os.environ.get("WM_ABSTRACT", "0") == "1" and self.place is not None
         self.wm_abs, self.active_wm, self.seed_ = None, None, seed
         if os.environ.get("WORLD_MODEL", "1") == "1" and "MEC.grid" in brain.pos:   # default since note 99
@@ -445,7 +446,7 @@ class BrainAgent:
                     reinforce(self.b, tr_, mot_, delta * e_)
                     critic_learn(self.b, vt_, delta * e_)
                 self._gaze_teach(self.gaze_prev, self.td_gamma * self.v_now if isinstance(self.gaze_prev, tuple) else delta)
-                if (self.bias_lr > 0 and not self.wm_moving and self.bias_prev is not None
+                if (self.bias_lr > 0 and not self.wm_moving and not self.moves and self.bias_prev is not None
                         and getattr(self.b, "action_bias", None) is not None):
                     self.b.action_bias[self.bias_prev] += self.bias_lr * delta
             self.cue_dopamine = cue_da
@@ -470,7 +471,7 @@ class BrainAgent:
                 bonus = float(os.environ.get("ORIENT_GAIN", "0.3")) * getattr(self, "attended_match", 0.0)
                 release = release.copy()
                 release[orient[0] if off < 0 else orient[1]] += bonus
-        if self.bias_lr > 0 and not self.wm_moving:
+        if self.bias_lr > 0 and not self.wm_moving and not self.moves:
             # (not when the character moves: there the buttons are directions, and the planner chooses them)
             # each button's learned baseline (note 112): lets one button be right in two situations whose centred
             # inputs are opposites, which a readout of the centred input alone cannot do
@@ -593,7 +594,18 @@ class BrainAgent:
         if self.place is not None:
             self.place.move(getattr(obs, "motion", None), obs.body)
             if getattr(obs, "motion", None):
-                self.wm_moving = True
+                self.moves = True
+                if os.environ.get("WM_PLACE", "1") == "1":   # WM_PLACE=0 (note 133): no place-based planner
+                    self.wm_moving = True
+        goal = obs.body.get("goal")
+        if goal is not None:   # the current goal, held as the prefrontal cortex holds it (note 133)
+            self.b.current_goal = str(goal)
+            if os.environ.get("GOAL_CODE", "0") == "1":
+                names = getattr(self, "goal_names", None) or [str(goal)]
+                code = np.zeros(len(names), np.float32)
+                if str(goal) in names:
+                    code[names.index(str(goal))] = 1.0
+                self.b._goal_code = code
         self.plan_bonus = None
         self.active_wm = None
         if self.wm is not None and self.wm_moving:
@@ -724,7 +736,13 @@ class BrainAgent:
             tm = tm + float(os.environ.get("ATTN_LR", "2.0")) * float(self.last_rpe) * (f - mean)
             nrm = np.linalg.norm(tm)
             self.b.attn_template = (tm * min(1.0, 5.0 / nrm) if nrm > 0 else tm).astype(np.float32)
-        if self.bias_lr > 0 and not self.wm_moving and self.learn and getattr(self.b, "action_bias", None) is not None:
+            goal = getattr(self.b, "current_goal", None)
+            if goal is not None:   # one template per goal (note 133)
+                if getattr(self.b, "attn_templates", None) is None:
+                    self.b.attn_templates = {}
+                self.b.attn_templates[goal] = self.b.attn_template.copy()
+        if (self.bias_lr > 0 and not self.wm_moving and not self.moves and self.learn
+                and getattr(self.b, "action_bias", None) is not None):
             self.b.action_bias[int(action)] += self.bias_lr * float(self.last_rpe)
             done_b = self.episode_over or bool(self.last_info.get("done", False))
             self.bias_prev = None if done_b else int(action)

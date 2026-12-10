@@ -43,6 +43,18 @@ class Bot:
     def act(self, ms=250, turn=0.0, pitch=0.0, **controls):
         return self.call("act", controls=controls, turn=turn, pitch=pitch, ms=ms)
 
+    def dig(self, pos=None):
+        return self.call("dig", **({"pos": [int(v) for v in pos]} if pos is not None else {}))
+
+    def craft(self, item):
+        return self.call("craft", item=item)
+
+    def place_table(self, pos=None):
+        return self.call("place_table", **({"pos": [int(v) for v in pos]} if pos is not None else {}))
+
+    def looking_at(self):
+        return self.call("looking_at")
+
     def close(self):
         try:
             self.call("quit")

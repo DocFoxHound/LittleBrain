@@ -1,0 +1,110 @@
+"""Run the Minecraft curriculum (note 133): one brain, lessons in order, each until it is mastered (success over the
+last 20 episodes >= 0.7, at least 20 episodes) or its episode cap; the brain is saved after every lesson.
+
+    python mc_curriculum.py <brain file> <out dir> [seed] [first lesson]
+Writes <out dir>/episodes.jsonl (one line per episode), lessons.jsonl (one per lesson), curriculum.brain.
+MC_RANDOM=1 plays random actions (a smoke test / baseline).
+"""
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "brain"))
+np.seterr(over="ignore")
+
+LESSONS = [
+    dict(name="gold ahead", kind="reach", goal="gold_block", view_angle=30, max_steps=30, cap=60),
+    dict(name="gold anywhere", kind="reach", goal="gold_block", max_steps=40, cap=120),
+    dict(name="named block among others", kind="reach", goal="*", distractors=2, max_steps=40, cap=150),
+    dict(name="reach a tree", kind="reach", goal="oak_log", max_steps=40, cap=100),
+    # crafting before chopping (note 133, owner's idea): learn what wood is for first, so getting wood is worth
+    # something (its value is learned) before having to learn where wood comes from; chopping is then only ever a
+    # step toward building, never rewarded for itself
+    dict(name="craft planks", kind="craft", goal="oak_planks", start={"oak_log": 1}, max_steps=5, cap=80),
+    dict(name="craft sticks", kind="craft", goal="stick", start={"oak_log": 1}, max_steps=8, cap=80),
+    dict(name="craft a pickaxe", kind="craft", goal="wooden_pickaxe", start={"oak_log": 3}, max_steps=40, cap=120),
+    dict(name="planks from a tree", kind="make", goal="oak_planks", max_steps=80, cap=120),
+    dict(name="make a pickaxe from a tree", kind="make", goal="wooden_pickaxe", max_steps=200, cap=150),
+]
+# chopping rewarded for itself (failed in the first run: the tree is not found; note 133); MC_CHOP=1 adds them back
+if os.environ.get("MC_CHOP") == "1":
+    LESSONS[4:4] = [dict(name="chop a log", kind="chop", goal="oak_log", count=1, max_steps=60, cap=120),
+                    dict(name="chop three logs", kind="chop", goal="oak_log", count=3, max_steps=100, cap=100)]
+MASTERED, WINDOW = 0.7, 20
+
+
+def main():
+    from mc_world import MinecraftWorld, GOALS, TARGETS
+    from server import Server
+    brain_path, out = sys.argv[1], Path(sys.argv[2])
+    seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+    out.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("GOAL_COUNT", str(len(GOALS)))
+    rand = os.environ.get("MC_RANDOM") == "1"
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))    # stopping the run stops its server (finally below)
+    s = Server()
+    g = MinecraftWorld(s, seed=seed)
+    rng = np.random.default_rng(seed + 7)
+    a = b = None
+    if not rand:
+        from run_signal_game import Brain, BrainAgent
+        b = Brain.load(brain_path, quiet=True)
+        a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
+        a.goal_names = list(GOALS)
+        a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))
+    episodes = open(out / "episodes.jsonl", "a")
+    lessons = open(out / "lessons.jsonl", "a")
+    t0 = time.perf_counter()
+    try:
+        for li, L in enumerate(LESSONS[first:], start=first):
+            results = []
+            while len(results) < L["cap"]:
+                goal = L["goal"] if L["goal"] != "*" else str(rng.choice(TARGETS))
+                g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal")}, goal=goal)
+                obs = g.reset()
+                on, vis, total, info = 0, 0, 0.0, {}
+                while True:
+                    gx = g.goal_screen_x(g.last)
+                    act = int(rng.integers(g.n_actions)) if rand else a.begin_turn(obs)
+                    if gx is not None and not rand:
+                        vis += 1
+                        at = getattr(a, "attended", None)
+                        on += int(at is not None and abs(at[0] - gx) < 0.12)
+                    obs, r, done, info = g.step(act)
+                    total += r
+                    if not rand:
+                        a.episode_over = bool(done)
+                        a.finish_turn(r, info)
+                    if done:
+                        break
+                results.append(bool(info.get("correct")) or (L["kind"] == "chop" and total >= L.get("count", 1)))
+                episodes.write(json.dumps(dict(lesson=L["name"], goal=goal, success=results[-1], steps=info["steps"],
+                                               reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
+                                               inventory=info.get("inventory"),
+                                               minutes=round((time.perf_counter() - t0) / 60, 1))) + "\n")
+                episodes.flush()
+                if len(results) >= WINDOW and np.mean(results[-WINDOW:]) >= MASTERED:
+                    break
+            summary = dict(lesson=L["name"], episodes=len(results), success_last20=round(float(np.mean(results[-WINDOW:])), 2),
+                           success_all=round(float(np.mean(results)), 2),
+                           mastered=bool(len(results) >= WINDOW and np.mean(results[-WINDOW:]) >= MASTERED),
+                           minutes=round((time.perf_counter() - t0) / 60, 1))
+            lessons.write(json.dumps(summary) + "\n")
+            lessons.flush()
+            print(json.dumps(summary), flush=True)
+            if b is not None:
+                b.save(str(out / "curriculum.brain"))
+    finally:
+        g.close()
+        s.stop()
+
+
+if __name__ == "__main__":
+    main()

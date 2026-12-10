@@ -234,6 +234,12 @@ class Retina:
         Lb, Mb, Sb = bins(L), bins(M), bins(S)
         feat = np.stack([Lb - Mb, Sb - 0.5 * (Lb + Mb), 0.5 * (Lb + Mb)], -1)       # gy x gx x 3
         mean = feat.reshape(-1, 3).mean(0)
+        goal = getattr(self.b, "current_goal", None)
+        per_goal = getattr(self.b, "attn_templates", None) or {}
+        if goal is not None and os.environ.get("ATTN_PER_GOAL", "1") == "1":
+            # the template of the current goal (note 133); the shared one is what the update works on
+            tmpl = per_goal.get(goal)
+            self.b.attn_template = None if tmpl is None else np.asarray(tmpl, np.float32).copy()
         tmpl = getattr(self.b, "attn_template", None)
         tmpl = np.zeros(3) if tmpl is None else np.asarray(tmpl, float)
         top = np.maximum((feat - mean) @ tmpl, 0.0)

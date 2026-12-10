@@ -186,6 +186,10 @@ N_ACTIONS = 4
 def action_channel(tiles, n_actions=N_ACTIONS):
     """Action channel of each map tile: vertical stripes of the 8x8 map (striatum and pallidum keep parallel
     channels; Alexander et al. 1986)."""
+    if n_actions > GRID:
+        # more actions than stripes (note 133): equal blocks of the whole map, in reading order, so every action has
+        # cells (stripes would leave some with none)
+        return tiles * n_actions // (GRID * GRID)
     return (tiles % GRID) * n_actions // GRID
 
 

@@ -196,6 +196,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 123. [Priority map](notes/130-minecraft-priority-map.md): neither the colliculus nor a bottom-up priority map aims the eye at the gold (no yellow channel; the coloured walls out-shout it)
 124. [Learned attention](notes/131-learned-attention.md): the eye learns to find the gold (yellow template, attention on it 0.44); turning toward it not yet learned
 125. [Orienting reflex](notes/132-orienting-reflex.md): an innate turn toward attended, template-matching things; reach-the-gold 0.42 (random ~0.32; behind 0.31 vs 0.08)
+126. [Minecraft curriculum](notes/133-minecraft-curriculum.md): reaching and short crafting learned (planks, sticks 0.95); a 7-step pickaxe and anything from a tree not yet
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
