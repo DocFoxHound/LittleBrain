@@ -198,6 +198,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 125. [Orienting reflex](notes/132-orienting-reflex.md): an innate turn toward attended, template-matching things; reach-the-gold 0.42 (random ~0.32; behind 0.31 vs 0.08)
 126. [Minecraft curriculum](notes/133-minecraft-curriculum.md): reaching and short crafting learned (planks, sticks 0.95); a 7-step pickaxe and anything from a tree not yet
 127. [Pickaxe backwards](notes/134-pickaxe-backwards.md): taught backwards with a sense of how much is carried, the 7-step pickaxe from 3 logs is learned in 49 episodes (random ~0.06)
+128. [Planner saved and situated](notes/135-planner-saved-and-situated.md): the planner is saved with the brain and knows what is in front and whether a table stands nearby; every pickaxe lesson learned in 20 episodes; mining still never tried
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

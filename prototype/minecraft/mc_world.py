@@ -87,7 +87,8 @@ class MinecraftWorld(Game):
 
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="reach", goal="gold_block", distractors=0, max_steps=40, view_angle=None,
-                              count=1, start=None, tree=False, table_placed=False), **lesson}
+                              count=1, start=None, tree=False, table_placed=False, tree_dist=None, tree_angle=0.0),
+                       **lesson}
 
     # ---------------------------------------------------------------- an episode
     def reset(self):
@@ -95,6 +96,8 @@ class MinecraftWorld(Game):
         self._clear()
         self.server.command(f"clear {self.name}")
         face = self.rng.uniform(-180, 180)
+        if L.get("tree_dist") is not None:   # a tree placed relative to facing (note 135): face a compass direction
+            face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
         self.server.command(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0", wait=0.3)
         taken = []
         self.goal_pos = None
@@ -113,7 +116,15 @@ class MinecraftWorld(Game):
                 taken.append(p)
                 self.server.command(f"setblock {p[0]} {GROUND_Y} {p[1]} minecraft:{others[k % len(others)]}")
         if L["kind"] in ("chop", "make") or L.get("tree") or (L["kind"] == "reach" and L["goal"] == "oak_log"):
-            p = self._spot(taken, 3.0, 5.5)
+            if L.get("tree_dist") is not None:
+                # the tree at a distance ahead, within tree_angle degrees of facing (Minecraft yaw: 0 is +z, 90 is -x)
+                ang = math.radians(face + self.rng.uniform(-L.get("tree_angle", 0.0), L.get("tree_angle", 0.0)))
+                d = self.rng.uniform(*L["tree_dist"])
+                p = (int(math.floor(0.5 - d * math.sin(ang))), int(math.floor(0.5 + d * math.cos(ang))))
+                if p == (0, 0):
+                    p = (0, 2)
+            else:
+                p = self._spot(taken, 3.0, 5.5)
             taken.append(p)
             self._tree(*p)
             self.goal_pos = p   # the trunk
@@ -137,8 +148,27 @@ class MinecraftWorld(Game):
             inv = st["inventory"]
             body["holding"] = np.array([float(inv.get(k, 0) > 0) for k in HELD], np.float32)
             body["amounts"] = np.array([float(inv.get(k, 0)) for k in HELD], np.float32)   # how many (note 134)
+            # what is around (note 135): the block in front within reach (log, table, other) and a table standing
+            # within reach; with what is carried, the planner's state (the pickaxe left out: having it ends the episode)
+            hit = self.world.crosshair(st["pos"], st["yaw"], st["pitch"])
+            front = 1 if hit is not None and hit[1] == "oak_log" else 2 if hit is not None and hit[1] == "crafting_table" else 0
+            near = int(self._table_near(st["pos"]))
+            lv = lambda n: 0 if n <= 0 else 1 if n <= 2 else 2 if n <= 4 else 3
+            body["plan_parts"] = [(lv(inv.get("oak_log", 0)), 4), (lv(inv.get("oak_planks", 0)), 4),
+                                  (lv(inv.get("stick", 0)), 4), (min(inv.get("crafting_table", 0), 1), 2), (front, 3), (near, 2)]
+            body["around"] = np.array([front == 0, front == 1, front == 2, near == 0, near == 1], np.float32)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
+
+    def _table_near(self, pos, reach=4.0):
+        """A crafting table standing within reach (crafting at it works from here)."""
+        if "crafting_table" not in self.world.index:
+            return False
+        at = np.argwhere(self.world.blocks == self.world.index["crafting_table"])   # [y, z, x]
+        if not len(at):
+            return False
+        xyz = at[:, [2, 0, 1]] + self.world.origin + 0.5
+        return bool((np.linalg.norm(xyz - np.array([pos[0], pos[1] + 0.5, pos[2]]), axis=1) <= reach).any())
 
     def goal_screen_x(self, st):
         """Where the goal block is across the view (0 left, 1 right), or None."""
@@ -177,10 +207,20 @@ class MinecraftWorld(Game):
         elif a in CRAFTS:
             info["crafted"] = self.bot.craft(CRAFTS[a]).get("crafted", False)
         elif a == "place table":
+            # on the first free spot: in front, then either side, then behind (where it goes is a motor detail; the
+            # trunk is often in front; note 135)
             st_ = self.bot.state()
-            fwd = (-math.sin(st_["yaw"]), -math.cos(st_["yaw"]))
-            spot = (int(math.floor(st_["pos"][0] + 1.6 * fwd[0])), GROUND_Y - 1, int(math.floor(st_["pos"][2] + 1.6 * fwd[1])))
-            info["placed"] = self.bot.place_table(spot).get("placed", False)
+            here = (int(math.floor(st_["pos"][0])), int(math.floor(st_["pos"][2])))
+            info["placed"] = False
+            for turn in (0.0, math.pi / 2, -math.pi / 2, math.pi):
+                y_ = st_["yaw"] + turn
+                spot = (int(math.floor(st_["pos"][0] - 1.6 * math.sin(y_))), int(math.floor(st_["pos"][2] - 1.6 * math.cos(y_))))
+                if spot == here or self.world.name_at(spot[0], GROUND_Y, spot[1]) not in ("air", None):
+                    continue
+                if self.bot.place_table((spot[0], GROUND_Y - 1, spot[1])).get("placed", False):
+                    info["placed"] = True
+                    self.world.apply([[spot[0], GROUND_Y, spot[1], "crafting_table"]])
+                    break
         st = self.bot.state()
         if self.world.apply(st["changes"]) or info.get("mined"):
             self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)

@@ -37,7 +37,7 @@ neurons are doing and (later) tools to inspect and edit what was learned.
 5. **New behaviour is opt-in until proven.** Add new mechanisms behind an environment flag or a parameter with the
    old behaviour as default (see the flags table in §6). Make it the default only after a 3-seed result, and
    say so in the note. Existing results must stay reproducible.
-6. **Every change gets a note.** Add `notes/NN-short-name.md` (next number is **135**), add it to the numbered
+6. **Every change gets a note.** Add `notes/NN-short-name.md` (next number is **136**), add it to the numbered
    list in `README.md`, and update the roadmap lines there if a milestone moves. Notes follow the existing style:
    what was built, what went wrong on the way, a results table with seeds and controls, and "Next".
 7. **Keep it small.** The machine is an 8 GB RTX 4070 laptop GPU plus CPU. The game brains are ~5–6k neurons and

@@ -37,6 +37,8 @@ function inventory () {
   return inv
 }
 
+async function craftOnce (m) { return handle({ ...m, cmd: 'craft_once' }) }
+
 async function handle (m) {
   if (m.cmd === 'state') {
     const p = bot.entity.position
@@ -90,11 +92,23 @@ async function handle (m) {
     if (!b || b.name === 'air' || !bot.canDigBlock(b)) return { dug: null }
     try { await bot.dig(b, true); return { dug: b.name, pos: [b.position.x, b.position.y, b.position.z] } } catch (e) { return { dug: null, error_: String(e) } }
   }
-  if (m.cmd === 'craft') {  // craft one of an item, at a crafting table within reach if one is needed (note 133)
+  if (m.cmd === 'craft') {  // once more after a moment if it failed: the bot's view may not have caught up (note 135)
+    const r = await craftOnce(m)
+    if (r.crafted) return r
+    await new Promise(res => setTimeout(res, 400))
+    return await craftOnce(m)
+  }
+  if (m.cmd === 'craft_once') {  // craft one of an item, at a crafting table within reach if one is needed (note 133)
     const mcData = require('minecraft-data')(bot.version)
     const item = mcData.itemsByName[m.item]
     if (!item) return { crafted: false, why: 'unknown item' }
-    const table = bot.findBlock({ matching: mcData.blocksByName.crafting_table.id, maxDistance: 4 })
+    // a table within 4 blocks, by looking at each nearby block (findBlock missed some, e.g. diagonal ones; note 135)
+    let table = null
+    const c = bot.entity.position.floored()
+    for (let dx = -4; dx <= 4 && !table; dx++) for (let dz = -4; dz <= 4 && !table; dz++) for (let dy = -2; dy <= 2 && !table; dy++) {
+      const b = bot.blockAt(c.offset(dx, dy, dz))
+      if (b && b.name === 'crafting_table' && b.position.offset(0.5, 0.5, 0.5).distanceTo(bot.entity.position) <= 4.5) table = b
+    }
     let recipes = bot.recipesFor(item.id, null, 1, null)
     let use = null
     if (!recipes.length && table) { recipes = bot.recipesFor(item.id, null, 1, table); use = table }

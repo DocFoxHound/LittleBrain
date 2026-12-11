@@ -130,7 +130,7 @@ def cue_size(brain):
     if os.environ.get("GOAL_CODE", "0") == "1":
         n += int(os.environ.get("GOAL_COUNT", "12"))
     if os.environ.get("HELD_CODE", "0") == "1":
-        n += 4 * int(os.environ.get("HELD_COUNT", "5"))
+        n += 4 * int(os.environ.get("HELD_COUNT", "5")) + (5 if os.environ.get("PLAN_PARTS", "0") == "1" else 0)
     if screen_on():
         g = int(os.environ.get("SCREEN_GRID", "8"))
         chans = 2 + (sum(k in brain.pos for k in ("RET.rg_on", "RET.rg_off", "RET.by"))

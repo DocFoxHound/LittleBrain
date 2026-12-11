@@ -73,9 +73,17 @@ class BrainAgent:
         self.moves = False       # the character moves (buttons are directions): no per-button baseline (note 133)
         self.wm_abstract = os.environ.get("WM_ABSTRACT", "0") == "1" and self.place is not None
         self.wm_abs, self.active_wm, self.seed_ = None, None, seed
+        saved = getattr(brain, "planner_abs", None)   # a planner saved with the brain is used again (note 135)
+        if saved is not None and saved.k == n_actions:
+            self.wm_abs = saved
         if os.environ.get("WORLD_MODEL", "1") == "1" and "MEC.grid" in brain.pos:   # default since note 99
             from world_model import WorldModel
-            self.wm = WorldModel(100, n_actions, seed=seed, n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+            saved = getattr(brain, "planner_place", None)
+            if saved is not None and saved.k == n_actions:
+                self.wm = saved
+            else:
+                self.wm = WorldModel(100, n_actions, seed=seed, n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                brain.planner_place = self.wm
             # strong enough to override the habit (note 96); 20 since TD became the default, which strengthens the habit (note 111)
             self.wm_beta = float(os.environ.get("WM_BETA", "20"))
         # Eye movements (note 76): with a superior colliculus, the eye fixates the centre at the start of each look,
@@ -412,6 +420,7 @@ class BrainAgent:
                     from world_model import WorldModel
                     self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
                                              n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                    self.b.planner_abs = self.wm_abs
                 self.active_wm = self.wm_abs
                 self._wm_step(self.wm_abs, phi, getattr(self, "wm_body", {}))
             self.b.cue_online = None
@@ -590,6 +599,18 @@ class BrainAgent:
         """The planner's state from what is carried: one pattern per combination (pattern separation of a clean,
         low-dimensional sense; note 101), of present / absent, or with HELD_LEVELS=1 and counts given, of how much
         (none, 1-2, 3-4, 5+; note 134: "enough planks left" can then be told)."""
+        if os.environ.get("PLAN_PARTS", "0") == "1" and "plan_parts" in body:
+            # the game's summary of the situation as parts, each (value, number of values) (note 135): what is
+            # carried and what is around (what is in front within reach, a table nearby), so that what an action
+            # does is decided by the state (without them, one state held both success and failure, and failures
+            # erased what successes taught)
+            idx, size = 0, 1
+            for v_, n_ in body["plan_parts"]:
+                idx += int(v_) * size
+                size *= int(n_)
+            phi = np.zeros(size, np.float32)
+            phi[idx] = 1.0
+            return phi
         if os.environ.get("HELD_LEVELS", "0") == "1" and "amounts" in body:
             lv = held_levels(body["amounts"])
             phi = np.zeros(4 ** len(lv), np.float32)
@@ -620,6 +641,8 @@ class BrainAgent:
             lv = held_levels(obs.body["amounts"])
             code = np.zeros(4 * len(lv), np.float32)
             code[4 * np.arange(len(lv)) + lv] = 1.0
+            if os.environ.get("PLAN_PARTS", "0") == "1" and "around" in obs.body:   # what is around (note 135)
+                code = np.concatenate([code, np.asarray(obs.body["around"], np.float32)])
             self.b._held_code = code
         goal = obs.body.get("goal")
         if goal is not None:   # the current goal, held as the prefrontal cortex holds it (note 133)
@@ -649,6 +672,7 @@ class BrainAgent:
                 from world_model import WorldModel
                 self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
                                          n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                self.b.planner_abs = self.wm_abs
             self.active_wm = self.wm_abs
             self._wm_step(self.wm_abs, phi, obs.body)
             self.wm_done = True

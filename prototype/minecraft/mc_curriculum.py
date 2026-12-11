@@ -49,8 +49,26 @@ PICKAXE_BACKWARD = [
     dict(name="pickaxe: 12 planks", kind="craft", goal="wooden_pickaxe", start={"oak_planks": 12}, max_steps=20, cap=120),
     dict(name="pickaxe: 3 logs", kind="craft", goal="wooden_pickaxe", start={"oak_log": 3}, max_steps=40, cap=150),
 ]
-if os.environ.get("MC_LESSONS") == "pickaxe":   # one- and two-step crafting, then the pickaxe backwards
-    LESSONS = [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD
+# then backwards toward the tree (note 135, owner's plan): planks come from logs, logs from the tree, the tree must be
+# found; the reward is only ever the pickaxe, so logs and trees are worth something only for what they lead to
+TREE_BACKWARD = [
+    dict(name="pickaxe: 3 logs (warm-up)", kind="craft", goal="wooden_pickaxe", start={"oak_log": 3}, max_steps=40, cap=60),
+    dict(name="tree: at the trunk, 2 logs held", kind="make", goal="wooden_pickaxe", tree_dist=(2.0, 2.0),
+         start={"oak_log": 2}, max_steps=40, cap=100),
+    dict(name="tree: at the trunk, 1 log held", kind="make", goal="wooden_pickaxe", tree_dist=(2.0, 2.0),
+         start={"oak_log": 1}, max_steps=50, cap=120),
+    dict(name="tree: at the trunk, empty-handed", kind="make", goal="wooden_pickaxe", tree_dist=(2.0, 2.0),
+         max_steps=60, cap=120),
+    dict(name="tree: straight ahead, 3-5 blocks", kind="make", goal="wooden_pickaxe", tree_dist=(3.0, 5.0),
+         max_steps=70, cap=120),
+    dict(name="tree: within 30 degrees, 3-5 blocks", kind="make", goal="wooden_pickaxe", tree_dist=(3.0, 5.0),
+         tree_angle=30.0, max_steps=80, cap=120),
+    dict(name="tree: anywhere", kind="make", goal="wooden_pickaxe", max_steps=120, cap=150),
+]
+_SETS = {"tree": TREE_BACKWARD,   # one- and two-step crafting, then the pickaxe backwards:
+         "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
+if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
+    LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
 MASTERED, WINDOW = 0.7, 20
 
 
@@ -116,6 +134,9 @@ def main():
             print(json.dumps(summary), flush=True)
             if b is not None:
                 b.save(str(out / "curriculum.brain"))
+            if not summary["mastered"] and os.environ.get("MC_STOP_ON_FAIL", "1") == "1":
+                print("stopping: each lesson builds on the one before (MC_STOP_ON_FAIL=0 goes on)", flush=True)
+                break
     finally:
         g.close()
         s.stop()

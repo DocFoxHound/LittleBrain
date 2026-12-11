@@ -8,6 +8,7 @@ from cells import ExcitatoryGroup, InhibitoryGroup, LeanBank, ModulatorGroup, Ol
 from celltypes import CellType
 from federation import Brain, Group, Pooled, Spec, Synaptic, T
 from neuron import NeuronType
+from world_model import WorldModel
 
 SCHEMA = {cls: {f.name for f in fields(cls)} for cls in (NeuronType, CellType, Group, Pooled, Spec, Synaptic)}
 SCHEMA[Spec].add("timed_dopamine")
@@ -17,7 +18,12 @@ _feeds _in_ref _log _posx _quiet _ravg _stats _vbar ablated adapt_rate amygdala_
 cem_base clear_context_steps clock da_base device dopamine_group dormant every food_afferents g
 hold_context homeo_rule homeo_skip homeo_speed homeostasis index kernels kwta last_arousal
 _pmemo last_dopamine lod_frac lod_patience lod_skipped lod_total long_fraction max_scale n_neurons
-n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions attn_template _gaze_code attn_templates current_goal _goal_code _held_code
+n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions attn_template _gaze_code attn_templates current_goal _goal_code _held_code planner_abs planner_place
+""".split())
+# the planners (hippocampal world models) are part of the brain: saved with it (note 135; before, they lived only on the
+# agent and every saved brain lost what it had planned with)
+SCHEMA[WorldModel] = set("""
+n k gamma lr replay n_out O V_out want rewarded counts curiosity novel_sim curiosity_fade T R E v memory mem_size rng
 """.split())
 SCHEMA[SynapseBank] = set("""
 ach_suppress branch_open cascade conductance_floor elig fast gain heterosynaptic learn_mask long
