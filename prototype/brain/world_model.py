@@ -71,6 +71,13 @@ class WorldModel:
         i, sim = self._nearest(phi)
         return 1.0 if sim < self.novel_sim else 1.0 / np.sqrt(1.0 + self.counts[i])
 
+    def untried(self, phi):
+        """For each action, how untried it is here: 1 / sqrt(1 + times taken in this state) (note 136)."""
+        t = getattr(self, "tried", None)
+        if t is None or t.shape != (self.k, self.n):
+            return np.ones(self.k)
+        return 1.0 / np.sqrt(1.0 + np.maximum(t @ phi, 0.0))
+
     def q(self, phi, depth=2, curious=True):
         """Value of each action from phi, looking `depth` steps ahead through the model; when `curious`, each imagined
         place also counts for how new it is (WM_CURIOSITY), which steers the look-ahead but is never learned as value."""
@@ -92,6 +99,9 @@ class WorldModel:
         happened (one entry per outcome), whose wanted value is then taken out of `reward`."""
         n = self._norm(phi)
         done = nxt is None
+        if getattr(self, "tried", None) is None or self.tried.shape != (self.k, self.n):
+            self.tried = np.zeros((self.k, self.n), np.float32)
+        self.tried[a] += phi / n   # how often each action was taken where (note 136)
         if abs(reward) > 0.1 or (outcome is not None and any(outcome)):
             self.rewarded = True
         if not done:
@@ -136,3 +146,89 @@ class WorldModel:
             if self.n_out:
                 tgt = self.O[a] @ phi + self.gamma * (1 - end) * (self.V_out @ nxt)
                 self.V_out += 0.5 * self.lr * np.outer(tgt - self.V_out @ phi, phi) / n
+
+
+class TabularModel:
+    """A planner over discrete situations that keeps only the situations met (note 136): for each, what each action
+    led to, its reward and whether the episode ended; values are the best action's (a planner values a situation by
+    the best it could do there, not by what its own wandering earned), and after each step the change is carried back
+    to the situations that led here (reverse replay, as the hippocampus replays a path backwards after a reward;
+    Foster & Wilson 2006): one success values the whole chain. Same interface as WorldModel for the agent; states are
+    one-hot codes (`phi`), so the full table of moves is never stored."""
+
+    def __init__(self, n_states, n_actions, gamma=0.9, lr=0.5, seed=0, backups=400):
+        self.n, self.k, self.gamma, self.lr, self.backups = int(n_states), int(n_actions), gamma, lr, backups
+        self.n_out, self.want = 0, np.ones(0, np.float32)
+        self.rewarded = False
+        self.T, self.R, self.E, self.N = {}, {}, {}, {}   # state -> action -> {next: p}; state -> arrays over actions
+        self.v, self.pred = {}, {}                        # state -> value; state -> states that led to it
+        self.rng = np.random.default_rng(seed)
+
+    @staticmethod
+    def _s(phi):
+        return None if phi is None else int(np.argmax(phi))
+
+    def _meet(self, s):
+        if s not in self.R:
+            self.T[s] = {}
+            self.R[s] = np.zeros(self.k, np.float32)
+            self.E[s] = np.zeros(self.k, np.float32)
+            self.N[s] = np.zeros(self.k, np.float32)
+            self.v[s] = 0.0
+            self.pred[s] = []
+
+    def _q(self, s):
+        """Each action's value from situation s: its reward plus the discounted value of where it leads; an action
+        never taken here is taken to change nothing."""
+        q = np.full(self.k, self.gamma * self.v.get(s, 0.0))
+        if s not in self.R:
+            return q
+        for a in range(self.k):
+            if self.N[s][a] > 0:
+                later = sum(p * self.v.get(s2, 0.0) for s2, p in self.T[s].get(a, {}).items())
+                q[a] = self.R[s][a] + self.gamma * (1.0 - self.E[s][a]) * later
+        return q
+
+    def _sweep(self, start):
+        queue, done = [start], 0
+        while queue and done < self.backups:
+            s = queue.pop(0)
+            new = float(self._q(s).max())
+            done += 1
+            if abs(new - self.v[s]) > 1e-5:
+                self.v[s] = new
+                queue.extend(x for x in self.pred[s] if x not in queue)
+
+    def observe(self, phi, a, reward, nxt=None, outcome=None):
+        s, s2 = self._s(phi), self._s(nxt)
+        self._meet(s)
+        if abs(reward) > 0.1:
+            self.rewarded = True
+        lr = self.lr
+        self.N[s][a] += 1.0
+        self.R[s][a] += lr * (reward - self.R[s][a])
+        self.E[s][a] += lr * (float(s2 is None) - self.E[s][a])
+        if s2 is not None:
+            self._meet(s2)
+            row = {x: p * (1.0 - lr) for x, p in self.T[s].get(a, {}).items()}
+            row[s2] = row.get(s2, 0.0) + lr if row else 1.0
+            self.T[s][a] = {x: p for x, p in row.items() if p > 1e-3}
+            if s not in self.pred[s2] and s2 != s:
+                self.pred[s2].append(s)
+        self._sweep(s)
+
+    def q(self, phi, depth=1, curious=True):
+        return self._q(self._s(phi))
+
+    def value(self, phi):
+        return float(self.v.get(self._s(phi), 0.0))
+
+    def untried(self, phi):
+        s = self._s(phi)
+        return 1.0 / np.sqrt(1.0 + (self.N[s] if s in self.N else np.zeros(self.k)))
+
+    def dream(self, steps):
+        if self.v:
+            keys = list(self.v)
+            for i in self.rng.integers(len(keys), size=min(int(steps), 4 * len(keys))):
+                self._sweep(keys[int(i)])

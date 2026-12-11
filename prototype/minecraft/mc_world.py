@@ -11,6 +11,7 @@ The brain sees the bot's view, feels its turns and steps, is told the goal (obs.
 feels what it carries (obs.body["holding"]: log, planks, stick, crafting table, wooden pickaxe).
 """
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -151,14 +152,44 @@ class MinecraftWorld(Game):
             # what is around (note 135): the block in front within reach (log, table, other) and a table standing
             # within reach; with what is carried, the planner's state (the pickaxe left out: having it ends the episode)
             hit = self.world.crosshair(st["pos"], st["yaw"], st["pitch"])
-            front = 1 if hit is not None and hit[1] == "oak_log" else 2 if hit is not None and hit[1] == "crafting_table" else 0
+            log_ahead = (self._log_ahead(st) is not None if os.environ.get("MC_MINE_REACH", "1") == "1"
+                         else hit is not None and hit[1] == "oak_log")
+            front = 1 if log_ahead else 2 if hit is not None and hit[1] == "crafting_table" else 0
             near = int(self._table_near(st["pos"]))
             lv = lambda n: 0 if n <= 0 else 1 if n <= 2 else 2 if n <= 4 else 3
-            body["plan_parts"] = [(lv(inv.get("oak_log", 0)), 4), (lv(inv.get("oak_planks", 0)), 4),
-                                  (lv(inv.get("stick", 0)), 4), (min(inv.get("crafting_table", 0), 1), 2), (front, 3), (near, 2)]
+            if os.environ.get("MC_PLAN_COUNTS", "0") == "1":
+                # exact counts (note 136): levels lumped "2 logs" with "1 log" and planks 3 with 4, the very counts
+                # the recipes turn on
+                c = lambda k, cap: min(int(inv.get(k, 0)), cap)
+                body["plan_parts"] = [(c("oak_log", 4), 5), (c("oak_planks", 12), 13), (c("stick", 8), 9),
+                                      (min(inv.get("crafting_table", 0), 1), 2), (front, 3), (near, 2)]
+            else:
+                body["plan_parts"] = [(lv(inv.get("oak_log", 0)), 4), (lv(inv.get("oak_planks", 0)), 4),
+                                      (lv(inv.get("stick", 0)), 4), (min(inv.get("crafting_table", 0), 1), 2), (front, 3), (near, 2)]
             body["around"] = np.array([front == 0, front == 1, front == 2, near == 0, near == 1], np.float32)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
+
+    def _log_ahead(self, st, reach=4.5, half_angle=40.0):
+        """The nearest log within reach of the eye whose direction is within half_angle degrees of facing (any
+        height), as (x, y, z), or None."""
+        if "oak_log" not in self.world.index:
+            return None
+        at = np.argwhere(self.world.blocks == self.world.index["oak_log"])
+        if not len(at):
+            return None
+        xyz = at[:, [2, 0, 1]] + self.world.origin
+        eye = np.array([st["pos"][0], st["pos"][1] + 1.62, st["pos"][2]])
+        d = xyz + 0.5 - eye
+        dist = np.linalg.norm(d, axis=1)
+        fwd = np.array([-math.sin(st["yaw"]), -math.cos(st["yaw"])])
+        flat = np.linalg.norm(d[:, [0, 2]], axis=1) + 1e-9
+        cos = (d[:, 0] * fwd[0] + d[:, 2] * fwd[1]) / flat
+        ok = (dist <= reach) & (cos >= math.cos(math.radians(half_angle)))
+        if not ok.any():
+            return None
+        i = np.flatnonzero(ok)[np.argmin(dist[ok])]
+        return tuple(int(v) for v in xyz[i])
 
     def _table_near(self, pos, reach=4.0):
         """A crafting table standing within reach (crafting at it works from here)."""
@@ -198,6 +229,12 @@ class MinecraftWorld(Game):
             self.bot.act(ms=60, pitch=0.5 if a == "look up" else -0.5)
         elif a == "mine":
             hit = self.world.crosshair(before["pos"], before["yaw"], before["pitch"])
+            if (hit is None or hit[1] not in ("oak_log", "crafting_table")) and os.environ.get("MC_MINE_REACH", "1") == "1":
+                # a motor program (note 136): a log within reach ahead, at any height, is reached for (the bot looks at
+                # it as it digs); before, the logs above and below eye level needed a look up or down first, and
+                # "facing the trunk" and "facing away" looked the same once the log at eye level was gone
+                ahead = self._log_ahead(before)
+                hit = (ahead, "oak_log") if ahead is not None else hit
             if hit is not None and hit[1] in MINEABLE:   # (not the goal blocks, walls or floor)
                 r = self.bot.dig(hit[0])
                 info["mined"] = r.get("dug")

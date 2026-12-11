@@ -8,7 +8,7 @@ from cells import ExcitatoryGroup, InhibitoryGroup, LeanBank, ModulatorGroup, Ol
 from celltypes import CellType
 from federation import Brain, Group, Pooled, Spec, Synaptic, T
 from neuron import NeuronType
-from world_model import WorldModel
+from world_model import TabularModel, WorldModel
 
 SCHEMA = {cls: {f.name for f in fields(cls)} for cls in (NeuronType, CellType, Group, Pooled, Spec, Synaptic)}
 SCHEMA[Spec].add("timed_dopamine")
@@ -23,8 +23,9 @@ n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_ton
 # the planners (hippocampal world models) are part of the brain: saved with it (note 135; before, they lived only on the
 # agent and every saved brain lost what it had planned with)
 SCHEMA[WorldModel] = set("""
-n k gamma lr replay n_out O V_out want rewarded counts curiosity novel_sim curiosity_fade T R E v memory mem_size rng
+n k gamma lr replay n_out O V_out want rewarded counts curiosity novel_sim curiosity_fade T R E v memory mem_size rng tried
 """.split())
+SCHEMA[TabularModel] = set("n k gamma lr backups n_out want rewarded T R E N v pred rng".split())
 SCHEMA[SynapseBank] = set("""
 ach_suppress branch_open cascade conductance_floor elig fast gain heterosynaptic learn_mask long
 paths pre src t tag thalamic_afferents transmit wave_gate

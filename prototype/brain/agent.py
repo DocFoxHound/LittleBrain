@@ -175,6 +175,13 @@ class BrainAgent:
         self.wm_prev, self.wm_phi = None, phi
         if not (HIPPOCAMPAL & set(self.b.ablated)):
             q = wm.q(phi)
+            try_ = float(os.environ.get("WM_TRY", "0"))
+            if try_ > 0:
+                # a pull to try what has not been tried here (note 136): the model takes an untried action to change
+                # nothing, so without this an action is never tried where it would work (mining at a trunk);
+                # novelty-seeking (dopamine responds to new actions and their outcomes); it steers the choice and is
+                # never learned as value
+                q = q + try_ * wm.untried(phi)
             # The planner always steers. Tried (note 97): scaling it by how much its values differ, and only once
             # something rewarding was found (WM_GATE=1)
             gate = (not wm.rewarded) and os.environ.get("WM_GATE", "0") == "1"
@@ -417,9 +424,7 @@ class BrainAgent:
                 else:
                     phi = self._raw(self.sensory_trace, update=not td)
                 if self.wm_abs is None or self.wm_abs.n != phi.size:
-                    from world_model import WorldModel
-                    self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
-                                             n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                    self.wm_abs = self._new_abstract_planner(phi.size)
                     self.b.planner_abs = self.wm_abs
                 self.active_wm = self.wm_abs
                 self._wm_step(self.wm_abs, phi, getattr(self, "wm_body", {}))
@@ -595,6 +600,14 @@ class BrainAgent:
                     self.b.record_waking_outcome(rpe)
         return rpe
 
+    def _new_abstract_planner(self, n):
+        """The planner over what is seen or carried: PLAN_TABULAR=1 keeps only the situations met (note 136)."""
+        if os.environ.get("PLAN_TABULAR", "0") == "1":
+            from world_model import TabularModel
+            return TabularModel(n, self.n, seed=self.seed_)
+        from world_model import WorldModel
+        return WorldModel(n, self.n, seed=self.seed_, n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+
     def _held_phi(self, body):
         """The planner's state from what is carried: one pattern per combination (pattern separation of a clean,
         low-dimensional sense; note 101), of present / absent, or with HELD_LEVELS=1 and counts given, of how much
@@ -669,9 +682,7 @@ class BrainAgent:
             # deliberation early once it is clear (DECIDE_EARLY)
             phi = self._held_phi(obs.body)
             if self.wm_abs is None or self.wm_abs.n != phi.size:
-                from world_model import WorldModel
-                self.wm_abs = WorldModel(phi.size, self.n, seed=self.seed_,
-                                         n_outcomes=int(os.environ.get("WM_OUTCOMES", "2")))
+                self.wm_abs = self._new_abstract_planner(phi.size)
                 self.b.planner_abs = self.wm_abs
             self.active_wm = self.wm_abs
             self._wm_step(self.wm_abs, phi, obs.body)
