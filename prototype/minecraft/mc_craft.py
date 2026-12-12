@@ -6,6 +6,7 @@ craft action per item of the tree, placing a table or a furnace, smelting. The b
 (obs.body["state"]: item counts, and "table_near" / "furnace_near" as 0 or 1), from which it learns rules.
 """
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -69,29 +70,59 @@ class CraftWorld(MinecraftWorld):
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
         self.server.sync()
-        st = self._settled()
+        st = self._settled(quiet=True)   # the room's changes all arrived before its snapshot (note 140)
         self.world = World(self.bot.grid(r=12, down=3, up=10))
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
         self.start_inv = dict(st["inventory"])
         return self._obs(st, first=True)
 
-    def _settled(self):
-        """The bot's state once its inventory stops changing (a late update was credited to the next action)."""
+    def _settled(self, quiet=False):
+        """The bot's state once its inventory, and its view of the blocks, stop changing: a late update was credited
+        to the next action (note 140: after a fast reset, the old table vanishing and the new one appearing were
+        credited to the first actions, and the rules learned nonsense). `quiet`: wait longer (after a reset)."""
         st = self.bot.state()
-        for _ in range(8):
-            time.sleep(0.04)
+        for _ in range(40 if quiet else 8):
+            time.sleep(0.05 if quiet else 0.04)
             st2 = self.bot.state()
+            same = st2["inventory"] == st["inventory"] and not st2["changes"]
             st2["changes"] = st["changes"] + st2["changes"]
-            same = st2["inventory"] == st["inventory"]
             st = st2
             if same:
                 break
         return st
 
+    def server_inventory(self):
+        """The inventory as the server has it (note 140): the bot's own view sometimes lagged, and a change was
+        credited to the next action (a torch made seemed to come a step late, a chest to give a table)."""
+        n = len(self.server.lines)
+        self._cmd(f"data get entity {self.name} Inventory")
+        self.server.sync()
+        line = next((x for x in self.server.lines[n:] if "entity data" in x), None)
+        if line is None:
+            return None
+        inv, count = {}, None
+        for m in re.finditer(r'count: (\d+)|id: "minecraft:(\w+)"', line):
+            if m.group(1) is not None:
+                count = int(m.group(1))
+            else:
+                inv[m.group(2)] = inv.get(m.group(2), 0) + (count if count is not None else 1)
+                count = None
+        return inv
+
     def facts(self, st):
         """What is carried and what stands around: the plain facts the rules are learned from."""
-        inv = st["inventory"]
+        inv = self.server_inventory()
+        for _ in range(10):
+            # until the server has handled the bot's last clicks too (its view and the bot's agree): a craft's
+            # result could otherwise land in the next step (note 140)
+            if inv is None or inv == {k: v for k, v in st["inventory"].items() if v}:
+                break
+            time.sleep(0.03)
+            st = self.bot.state()
+            inv = self.server_inventory()
+        if inv is None:
+            inv = st["inventory"]
         f = {k: int(inv.get(k, 0)) for k in ITEMS}
         f["table_near"] = int(self._table_near(st["pos"]))
         f["furnace_near"] = int(self._table_near(st["pos"], block="furnace"))

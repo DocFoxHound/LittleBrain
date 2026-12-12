@@ -26,7 +26,7 @@ n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_ton
 SCHEMA[WorldModel] = set("""
 n k gamma lr replay n_out O V_out want rewarded counts curiosity novel_sim curiosity_fade T R E v memory mem_size rng tried
 """.split())
-SCHEMA[RuleModel] = set("k succ fail extra tries".split())
+SCHEMA[RuleModel] = set("k succ fail extra tries wins tried_in".split())
 SCHEMA[TabularModel] = set("n k gamma lr backups n_out want rewarded T R E N v pred rng goal _views".split())
 SCHEMA[SynapseBank] = set("""
 ach_suppress branch_open cascade conductance_floor elig fast gain heterosynaptic learn_mask long

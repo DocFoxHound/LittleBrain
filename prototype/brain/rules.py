@@ -24,10 +24,21 @@ class RuleModel:
         self.fail = {}    # action -> [facts before]
         self.extra = {}   # action -> {fact: least level}: needs learned from surprises
         self.tries = np.zeros(self.k, np.float32)
+        self.wins = np.zeros(self.k, np.float32)   # tries that did something (note 140)
+        self.tried_in = {}   # (action, what was at hand) -> tries (note 140)
 
     # ------------------------------------------------------------------ learning
+    @staticmethod
+    def at_hand(facts):
+        """What is at hand: the kinds of things carried and standing near (not how many)."""
+        return tuple(sorted(k for k, v in facts.items() if v > 0))
+
     def observe(self, before, a, after):
         a = int(a)
+        if getattr(self, "tried_in", None) is None:
+            self.tried_in = {}
+        key = (a, self.at_hand(before))
+        self.tried_in[key] = self.tried_in.get(key, 0) + 1
         if a >= len(self.tries):
             self.tries = np.concatenate([self.tries, np.zeros(a + 1 - len(self.tries), np.float32)])
         self.tries[a] += 1
@@ -36,6 +47,10 @@ class RuleModel:
         change = {k: d for k, d in change.items() if d != 0}
         before = {k: int(v) for k, v in before.items()}
         if change:
+            if getattr(self, "wins", None) is None or len(self.wins) < len(self.tries):
+                self.wins = np.concatenate([getattr(self, "wins", np.zeros(0, np.float32)),
+                                            np.zeros(len(self.tries) - len(getattr(self, "wins", [])), np.float32)])
+            self.wins[a] += 1
             self.succ.setdefault(a, []).append((before, change))
             self.succ[a] = self.succ[a][-KEEP:]
             ex = self.extra.get(a, {})
@@ -49,6 +64,12 @@ class RuleModel:
                     for k in set(least) | set(b):
                         least[k] = min(least.get(k, b.get(k, 0)), b.get(k, 0))
                 lacking = {k: v for k, v in least.items() if v > 0 and before.get(k, 0) < v}
+                around = {k: v for k, v in lacking.items() if k.endswith("_near")}
+                if around and __import__("os").environ.get("RULE_BLAME_AROUND", "0") == "1":
+                    # blame what is missing around first (note 140): a need that is not used up is usually a place
+                    # (a table, a furnace); taking everything the few successes had made junk needs (a stone shovel
+                    # "needing" 4 torches)
+                    lacking = around
                 if lacking:
                     self.extra.setdefault(a, {}).update(lacking)
             self.fail.setdefault(a, []).append(before)
@@ -82,8 +103,17 @@ class RuleModel:
                 out[k] = min(out[k], 1)
         return out
 
-    def novelty(self):
-        return 1.0 / np.sqrt(1.0 + self.tries)
+    def novelty(self, facts=None):
+        """The pull toward an action (note 140): with what is at hand now, it fades with the tries made with the same
+        things at hand, and overall with its successes; an action tried with less at hand is new again with more
+        (having made sticks, every tool is worth a try). (Counting every try gave up on crafts first tried when they
+        could not work; favouring what had never worked starved the crafts that make their ingredients.)"""
+        wins = getattr(self, "wins", None)
+        if facts is None or wins is None or len(wins) != len(self.tries):
+            return 1.0 / np.sqrt(1.0 + self.tries)
+        hand = self.at_hand(facts)
+        here = np.array([self.tried_in.get((a, hand), 0) for a in range(len(self.tries))], np.float32)
+        return 1.0 / np.sqrt((1.0 + here) * (1.0 + wins))
 
     # ------------------------------------------------------------------ planning
     def plan(self, facts, goal, limit=60):

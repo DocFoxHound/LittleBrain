@@ -92,7 +92,7 @@ SANDBOX = [
     dict(name="free play", kind="sandbox", goal="none", start=PILE, table="near|held", furnace="near|held",
          max_steps=40, cap=int(os.environ.get("MC_PLAY", "15")), play=True),
     dict(name="the crafting tree", kind="sandbox", goal="*tree", start=PILE, table="near|held", furnace="near|held",
-         max_steps=30, cap=300),
+         max_steps=30, cap=300, each=3),   # every goal 3 times, shuffled (note 140), not stopping at the first 70%
 ]
 _SETS = {"sandbox": SANDBOX, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
@@ -190,8 +190,13 @@ def main():
     try:
         for li, L in enumerate(LESSONS[first:], start=first):
             results = []
-            while len(results) < min(L["cap"], int(os.environ.get("MC_CAP", "1000000"))):
-                goal = str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree") else L["goal"]
+            order = None
+            if L.get("each"):   # every goal L["each"] times, in a shuffled order
+                order = [t_ for t_ in TARGETS for _ in range(int(L["each"]))]
+                rng.shuffle(order)
+            while len(results) < min(len(order) if order else L["cap"], int(os.environ.get("MC_CAP", "1000000"))):
+                goal = (order[len(results)] if order else str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree")
+                        else L["goal"])
                 g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
@@ -222,7 +227,7 @@ def main():
                 if timer:
                     g.settle_s = 0.0
                 episodes.flush()
-                if len(results) >= WINDOW and np.mean(results[-WINDOW:]) >= MASTERED:
+                if not order and len(results) >= WINDOW and np.mean(results[-WINDOW:]) >= MASTERED:
                     break
             summary = dict(lesson=L["name"], episodes=len(results), success_last20=round(float(np.mean(results[-WINDOW:])), 2),
                            success_all=round(float(np.mean(results)), 2),

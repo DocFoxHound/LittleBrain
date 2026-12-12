@@ -728,7 +728,17 @@ class BrainAgent:
             self.rule_facts = dict(obs.body["state"])
             plan = self.rules.plan(self.rule_facts, obs.body.get("goal"))
             self.rule_plan = plan
-            bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty()[:self.n]
+            bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty(self.rule_facts)[:self.n]
+            variety = float(os.environ.get("RULE_VARIETY", "0"))
+            if variety > 0 and not plan:
+                # gathering a variety (note 140): a known action that would bring a kind of thing not at hand pulls
+                # harder, so untried crafts are tried with more at hand (random play rarely had planks, sticks and a
+                # table near at once)
+                have = {k for k, v in self.rule_facts.items() if v > 0}
+                for a_ in list(self.rules.succ):
+                    if a_ < self.n and self.rules.applicable(self.rule_facts, a_):
+                        new = {k for k, d in self.rules.effect(a_).items() if d > 0 and k not in have}
+                        bonus[a_] += variety * len(new)
             if plan:
                 bonus = bonus * 0.0
                 bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))
