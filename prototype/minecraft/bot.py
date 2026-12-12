@@ -43,14 +43,26 @@ class Bot:
     def act(self, ms=250, turn=0.0, pitch=0.0, **controls):
         return self.call("act", controls=controls, turn=turn, pitch=pitch, ms=ms)
 
-    def dig(self, pos=None):
-        return self.call("dig", **({"pos": [int(v) for v in pos]} if pos is not None else {}))
+    def dig(self, pos=None, tool=None):
+        kw = {"pos": [int(v) for v in pos]} if pos is not None else {}
+        if tool:
+            kw["tool"] = tool
+        return self.call("dig", **kw)
 
     def craft(self, item):
         return self.call("craft", item=item)
 
-    def place_table(self, pos=None):
-        return self.call("place_table", **({"pos": [int(v) for v in pos]} if pos is not None else {}))
+    def place_table(self, pos=None, item=None):
+        kw = {"pos": [int(v) for v in pos]} if pos is not None else {}
+        if item:
+            kw["item"] = item
+        return self.call("place_table", **kw)
+
+    def attack(self):
+        return self.call("attack")
+
+    def eat(self):
+        return self.call("eat")
 
     def looking_at(self):
         return self.call("looking_at")

@@ -90,6 +90,10 @@ async function handle (m) {
   if (m.cmd === 'dig') {   // mine a block (note 133): the one at m.pos (found by the Python side's ray), waits until it breaks
     const b = m.pos ? bot.blockAt(new Vec3(m.pos[0], m.pos[1], m.pos[2])) : bot.blockAtCursor(m.reach || 4.5)
     if (!b || b.name === 'air' || !bot.canDigBlock(b)) return { dug: null }
+    if (m.tool) {   // the right tool for the block (note 137)
+      const it = bot.inventory.items().find(i => i.name === m.tool)
+      if (it) await bot.equip(it, 'hand')
+    } else if (bot.heldItem) await bot.unequip('hand')
     try { await bot.dig(b, true); return { dug: b.name, pos: [b.position.x, b.position.y, b.position.z] } } catch (e) { return { dug: null, error_: String(e) } }
   }
   if (m.cmd === 'craft') {  // once more after a moment if it failed: the bot's view may not have caught up (note 135)
@@ -120,10 +124,31 @@ async function handle (m) {
       return { crafted: true }
     } catch (e) { return { crafted: false, why: String(e) } }
   }
-  if (m.cmd === 'place_table') {  // put a crafting table on the ground in front (note 133)
+  if (m.cmd === 'attack') {  // hit the nearest animal within reach ahead (note 137)
+    const yaw = bot.entity.yaw
+    const fwd = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw))
+    const target = bot.nearestEntity(e => {
+      if (e.type !== 'animal' && e.type !== 'passive' && e.type !== 'mob') return false
+      const d = e.position.minus(bot.entity.position)
+      const flat = Math.hypot(d.x, d.z)
+      return flat <= 3.5 && (d.x * fwd.x + d.z * fwd.z) / (flat + 1e-9) >= Math.cos(40 * Math.PI / 180)
+    })
+    if (!target) return { hit: null }
+    await bot.lookAt(target.position.offset(0, target.height * 0.5, 0), true)
+    bot.attack(target)
+    await new Promise(r => setTimeout(r, 300))
+    return { hit: target.name }
+  }
+  if (m.cmd === 'eat') {   // eat something edible that is held in the inventory (note 137)
     const mcData = require('minecraft-data')(bot.version)
-    const it = bot.inventory.items().find(i => i.name === 'crafting_table')
-    if (!it) return { placed: false, why: 'no table held' }
+    const food = bot.inventory.items().find(i => mcData.foodsByName && mcData.foodsByName[i.name])
+    if (!food) return { ate: null }
+    try { await bot.equip(food, 'hand'); await bot.consume(); return { ate: food.name } } catch (e) { return { ate: null, why: String(e) } }
+  }
+  if (m.cmd === 'place_table') {  // put a block (a crafting table by default) on the ground in front (notes 133, 137)
+    const mcData = require('minecraft-data')(bot.version)
+    const it = bot.inventory.items().find(i => i.name === (m.item || 'crafting_table'))
+    if (!it) return { placed: false, why: 'none held' }
     const yaw = bot.entity.yaw
     const front = m.pos ? new Vec3(m.pos[0], m.pos[1], m.pos[2]) : bot.entity.position.offset(-Math.sin(yaw) * 1.6, -1, -Math.cos(yaw) * 1.6).floored()
     const ground = bot.blockAt(front)

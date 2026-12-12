@@ -65,7 +65,28 @@ TREE_BACKWARD = [
          tree_angle=30.0, max_steps=80, cap=120),
     dict(name="tree: anywhere", kind="make", goal="wooden_pickaxe", max_steps=120, cap=150),
 ]
-_SETS = {"tree": TREE_BACKWARD,   # one- and two-step crafting, then the pickaxe backwards:
+# R1 (note 137): the stone pickaxe, backwards; a 2 x 2 x 2 stone outcrop; the reward is only the stone pickaxe
+STONE_BACKWARD = [   # each starts on the way from 3 logs (3 spare planks, 2 sticks, the wooden pickaxe)
+    dict(name="stone pickaxe: table standing, cobblestone and sticks held", kind="craft", goal="stone_pickaxe",
+         boulder=True, table_placed=True, start={"cobblestone": 3, "stick": 2, "wooden_pickaxe": 1, "oak_planks": 3},
+         max_steps=8, cap=60),
+    dict(name="stone pickaxe: at the stone, table standing", kind="craft", goal="stone_pickaxe", boulder=True,
+         boulder_dist=(2.0, 2.0), table_placed=True, start={"stick": 2, "wooden_pickaxe": 1, "oak_planks": 3},
+         max_steps=20, cap=100),
+    dict(name="stone pickaxe: at the stone, table held", kind="craft", goal="stone_pickaxe", boulder=True,
+         boulder_dist=(2.0, 2.0), start={"stick": 2, "wooden_pickaxe": 1, "crafting_table": 1, "oak_planks": 3},
+         max_steps=25, cap=100),
+    dict(name="stone pickaxe: stone 3-6 blocks anywhere, table held", kind="craft", goal="stone_pickaxe", boulder=True,
+         start={"stick": 2, "wooden_pickaxe": 1, "crafting_table": 1, "oak_planks": 3}, max_steps=60, cap=120),
+    dict(name="stone pickaxe: stone anywhere, table standing where it was made", kind="craft", goal="stone_pickaxe",
+         boulder=True, table_placed=True, start={"stick": 2, "wooden_pickaxe": 1, "oak_planks": 3},
+         max_steps=70, cap=120),
+    dict(name="stone pickaxe: from 3 logs, stone anywhere", kind="craft", goal="stone_pickaxe", boulder=True,
+         start={"oak_log": 3}, max_steps=80, cap=150),
+    dict(name="stone pickaxe: from a tree and stone, anywhere", kind="make", goal="stone_pickaxe", boulder=True,
+         max_steps=160, cap=150),
+]
+_SETS = {"tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -80,6 +101,9 @@ def main():
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
     out.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("GOAL_COUNT", str(len(GOALS)))
+    from mc_world import HELD, FRONT
+    os.environ.setdefault("HELD_COUNT", str(len(HELD)))
+    os.environ.setdefault("AROUND_COUNT", str(2 * len(FRONT) + 4 if len(FRONT) > 3 else len(FRONT) + 2))
     rand = os.environ.get("MC_RANDOM") == "1"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))    # stopping the run stops its server (finally below)
     s = Server()

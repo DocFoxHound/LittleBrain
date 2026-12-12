@@ -17,6 +17,8 @@ ganglia's choice (agent.choose), which still has the last word. Silencing the hi
 CA1, SUB or MEC) switches the look-ahead off, leaving the habit learner (the striatum).
 """
 
+import os
+
 import numpy as np
 
 HIPPOCAMPAL = {"EC", "DG", "CA3", "CA1", "SUB", "MEC"}
@@ -148,6 +150,13 @@ class WorldModel:
                 self.V_out += 0.5 * self.lr * np.outer(tgt - self.V_out @ phi, phi) / n
 
 
+class Situation(tuple):
+    """A discrete situation given by its parts (note 137), for TabularModel: no numbered table of every possible
+    combination is needed (a dozen item counts make billions); `size` -1 marks it."""
+    size = -1
+    shape = ("situation",)
+
+
 class TabularModel:
     """A planner over discrete situations that keeps only the situations met (note 136): for each, what each action
     led to, its reward and whether the episode ended; values are the best action's (a planner values a situation by
@@ -163,30 +172,47 @@ class TabularModel:
         self.T, self.R, self.E, self.N = {}, {}, {}, {}   # state -> action -> {next: p}; state -> arrays over actions
         self.v, self.pred = {}, {}                        # state -> value; state -> states that led to it
         self.rng = np.random.default_rng(seed)
+        # with goals (note 137): what actions do (T, N, pred) is shared; rewards, endings and values (R, E, v) are
+        # kept per goal, the current goal's in R, E, v and the others in _views
+        self.goal, self._views = None, {}
+
+    def set_goal(self, goal):
+        """Work for `goal`: its rewards, endings and values become current (new ones start empty)."""
+        if goal == self.goal:
+            return
+        self._views[self.goal] = (self.R, self.E, self.v)
+        self.R, self.E, self.v = self._views.pop(goal, ({}, {}, {}))
+        self.goal = goal
 
     @staticmethod
     def _s(phi):
-        return None if phi is None else int(np.argmax(phi))
+        if phi is None:
+            return None
+        if isinstance(phi, tuple):   # a Situation: its parts are the key
+            return tuple(int(v) for v in phi)
+        return int(np.argmax(phi))
 
     def _meet(self, s):
-        if s not in self.R:
+        if s not in self.N:
             self.T[s] = {}
+            self.N[s] = np.zeros(self.k, np.float32)
+            self.pred[s] = []
+        if s not in self.R:
             self.R[s] = np.zeros(self.k, np.float32)
             self.E[s] = np.zeros(self.k, np.float32)
-            self.N[s] = np.zeros(self.k, np.float32)
-            self.v[s] = 0.0
-            self.pred[s] = []
+            self.v.setdefault(s, 0.0)
 
     def _q(self, s):
         """Each action's value from situation s: its reward plus the discounted value of where it leads; an action
         never taken here is taken to change nothing."""
         q = np.full(self.k, self.gamma * self.v.get(s, 0.0))
-        if s not in self.R:
+        if s not in self.N:
             return q
+        R, E = self.R.get(s), self.E.get(s)   # (none yet for this goal: no reward, no ending seen)
         for a in range(self.k):
             if self.N[s][a] > 0:
                 later = sum(p * self.v.get(s2, 0.0) for s2, p in self.T[s].get(a, {}).items())
-                q[a] = self.R[s][a] + self.gamma * (1.0 - self.E[s][a]) * later
+                q[a] = (R[a] if R is not None else 0.0) + self.gamma * (1.0 - (E[a] if E is not None else 0.0)) * later
         return q
 
     def _sweep(self, start):
@@ -195,13 +221,24 @@ class TabularModel:
             s = queue.pop(0)
             new = float(self._q(s).max())
             done += 1
-            if abs(new - self.v[s]) > 1e-5:
+            if abs(new - self.v.get(s, 0.0)) > 1e-5:
                 self.v[s] = new
                 queue.extend(x for x in self.pred[s] if x not in queue)
 
-    def observe(self, phi, a, reward, nxt=None, outcome=None):
+    def observe(self, phi, a, reward, nxt=None, outcome=None, reached=None):
+        """`reached`: where the step led when the episode ended there (note 137): recorded as what the action does
+        (shared by all goals) while the step stays an ending for this goal; without it, a step that always ended an
+        episode (crafting the goal) was never known to lead anywhere, so a later goal could not plan through it."""
         s, s2 = self._s(phi), self._s(nxt)
         self._meet(s)
+        if s2 is None and reached is not None:
+            r2 = self._s(reached)
+            self._meet(r2)
+            row = {x: p * (1.0 - self.lr) for x, p in self.T[s].get(a, {}).items()}
+            row[r2] = row.get(r2, 0.0) + self.lr if row else 1.0
+            self.T[s][a] = {x: p for x, p in row.items() if p > 1e-3}
+            if s not in self.pred[r2] and r2 != s:
+                self.pred[r2].append(s)
         if abs(reward) > 0.1:
             self.rewarded = True
         lr = self.lr
@@ -228,7 +265,7 @@ class TabularModel:
         return 1.0 / np.sqrt(1.0 + (self.N[s] if s in self.N else np.zeros(self.k)))
 
     def dream(self, steps):
-        if self.v:
-            keys = list(self.v)
+        if self.N:
+            keys = list(self.N)
             for i in self.rng.integers(len(keys), size=min(int(steps), 4 * len(keys))):
                 self._sweep(keys[int(i)])

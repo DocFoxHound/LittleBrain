@@ -22,6 +22,7 @@ FACES = {   # block: (top, side, bottom) texture names; anything else uses <bloc
     "grass_block": ("grass_block_top", "grass_block_side", "dirt"),
     "oak_log": ("oak_log_top", "oak_log", "oak_log_top"),
     "crafting_table": ("crafting_table_top", "crafting_table_front", "oak_planks"),
+    "furnace": ("furnace_top", "furnace_front", "furnace_top"),
 }
 
 _KERNEL = r'''

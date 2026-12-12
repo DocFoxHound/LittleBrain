@@ -33,6 +33,27 @@ MINEABLE = ("oak_log", "oak_leaves", "crafting_table")
 HELD = ("oak_log", "oak_planks", "stick", "crafting_table", "wooden_pickaxe")
 TARGETS = ("gold_block", "diamond_block", "emerald_block", "iron_block")
 GOALS = TARGETS + ("oak_log", "oak_planks", "stick", "crafting_table", "wooden_pickaxe")
+# the full set (note 137, MC_FULL=1): resources and food; actions fixed now so the striatum's action channels are not
+# reshuffled each time a skill is added (unused ones do nothing until their stage)
+FULL = os.environ.get("MC_FULL", "0") == "1"
+if FULL:
+    ACTIONS = ACTIONS + ("craft stone pickaxe", "craft furnace", "place furnace", "smelt", "craft iron pickaxe",
+                         "attack", "eat")
+    CRAFTS = {**CRAFTS, "craft stone pickaxe": "stone_pickaxe", "craft furnace": "furnace",
+              "craft iron pickaxe": "iron_pickaxe"}
+    MINEABLE = MINEABLE + ("stone", "cobblestone", "coal_ore", "iron_ore", "furnace")
+    HELD = HELD + ("cobblestone", "stone_pickaxe", "coal", "raw_iron", "iron_ingot", "furnace", "iron_pickaxe")
+    GOALS = GOALS + ("cobblestone", "stone_pickaxe", "coal", "raw_iron", "iron_ingot", "furnace", "iron_pickaxe",
+                     "porkchop", "cooked_porkchop")
+# how many of each item the planner tells apart (more counts as this many)
+CAPS = {"oak_log": 4, "oak_planks": 12, "stick": 8, "crafting_table": 1, "wooden_pickaxe": 1, "cobblestone": 8,
+        "stone_pickaxe": 1, "coal": 4, "raw_iron": 3, "iron_ingot": 3, "furnace": 1, "iron_pickaxe": 1}
+# what can be in front (the "around" sense): resources are reached for by "mine" (a motor program, note 136)
+RESOURCES = ("oak_log", "stone", "cobblestone", "coal_ore", "iron_ore") if FULL else ("oak_log",)
+FRONT = (("other",), ("oak_log",), ("crafting_table",)) + ((("stone", "cobblestone"), ("coal_ore",), ("iron_ore",),
+                                                              ("furnace",)) if FULL else ())
+STONY = ("stone", "cobblestone", "coal_ore", "iron_ore", "furnace")
+PICKAXES = ("iron_pickaxe", "stone_pickaxe", "wooden_pickaxe")
 
 
 class MinecraftWorld(Game):
@@ -86,9 +107,20 @@ class MinecraftWorld(Game):
         self.server.command(f"fill {x - 1} {top + 2} {z - 1} {x + 1} {top + 2} {z + 1} minecraft:oak_leaves[persistent=true]")
         self.server.command(f"fill {x} {y0} {z} {x} {top} {z} minecraft:oak_log", wait=0.3)
 
+    def _boulder(self, x, z, ore=None, ores=1):
+        """A 2 x 2 x 2 stone outcrop at (x, z)-(x+1, z+1), with `ores` of its blocks an ore (note 137)."""
+        y0 = GROUND_Y
+        self.server.command(f"fill {x} {y0} {z} {x + 1} {y0 + 1} {z + 1} minecraft:stone")
+        if ore:
+            cells = [(x + i, y0 + j, z + k) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+            for c in [cells[int(i)] for i in self.rng.choice(len(cells), size=min(ores, 8), replace=False)]:
+                self.server.command(f"setblock {c[0]} {c[1]} {c[2]} minecraft:{ore}")
+        self.server.command("say ok", wait=0.2)
+
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="reach", goal="gold_block", distractors=0, max_steps=40, view_angle=None,
-                              count=1, start=None, tree=False, table_placed=False, tree_dist=None, tree_angle=0.0),
+                              count=1, start=None, tree=False, table_placed=False, tree_dist=None, tree_angle=0.0,
+                              boulder=False, boulder_dist=None, boulder_angle=0.0, ore=None, ores=1),
                        **lesson}
 
     # ---------------------------------------------------------------- an episode
@@ -129,8 +161,26 @@ class MinecraftWorld(Game):
             taken.append(p)
             self._tree(*p)
             self.goal_pos = p   # the trunk
+        if L.get("boulder"):   # a stone outcrop (note 137), placed like the tree
+            if L.get("boulder_dist") is not None:
+                ang = math.radians(face + self.rng.uniform(-L.get("boulder_angle", 0.0), L.get("boulder_angle", 0.0)))
+                d = self.rng.uniform(*L["boulder_dist"])
+                p = (int(math.floor(0.5 - d * math.sin(ang))), int(math.floor(0.5 + d * math.cos(ang))))
+            else:
+                p = self._spot(taken, 3.0, 6.0)
+            if p in ((0, 0), (-1, 0), (0, -1), (-1, -1)):
+                p = (2, 2)
+            taken.append(p)
+            self._boulder(*p, ore=L.get("ore"), ores=L.get("ores", 1))
+            if L["kind"] != "reach" and not (L["kind"] in ("chop", "make") or L.get("tree")):
+                self.goal_pos = p
         if L.get("table_placed"):   # a crafting table already standing nearby (backward-chained lessons, note 134)
-            self.server.command(f"setblock 2 {GROUND_Y} -1 minecraft:crafting_table")
+            if FULL:   # behind the bot, out of the way of what is ahead (note 137)
+                a_ = math.radians(face + 180.0)
+                self.server.command(f"setblock {int(math.floor(0.5 - 2 * math.sin(a_)))} {GROUND_Y} "
+                                    f"{int(math.floor(0.5 + 2 * math.cos(a_)))} minecraft:crafting_table")
+            else:
+                self.server.command(f"setblock 2 {GROUND_Y} -1 minecraft:crafting_table")
         for item, n in (L.get("start") or {}).items():
             self.server.command(f"give {self.name} minecraft:{item} {n}")
         self.steps, self.rewarded = 0, 0
@@ -152,12 +202,31 @@ class MinecraftWorld(Game):
             # what is around (note 135): the block in front within reach (log, table, other) and a table standing
             # within reach; with what is carried, the planner's state (the pickaxe left out: having it ends the episode)
             hit = self.world.crosshair(st["pos"], st["yaw"], st["pitch"])
-            log_ahead = (self._log_ahead(st) is not None if os.environ.get("MC_MINE_REACH", "1") == "1"
-                         else hit is not None and hit[1] == "oak_log")
-            front = 1 if log_ahead else 2 if hit is not None and hit[1] == "crafting_table" else 0
+            if FULL:
+                # the nearest resource within reach ahead, else a table or furnace in the crosshair (note 137)
+                ahead = self._ahead(st, RESOURCES)
+                if ahead is None:
+                    ahead = self._ahead(st, ("crafting_table", "furnace"))
+                name = ahead[1] if ahead is not None else (hit[1] if hit is not None else "other")
+                front = next((i for i, names in enumerate(FRONT) if name in names), 0)
+            else:
+                log_ahead = (self._log_ahead(st) is not None if os.environ.get("MC_MINE_REACH", "1") == "1"
+                             else hit is not None and hit[1] == "oak_log")
+                front = 1 if log_ahead else 2 if hit is not None and hit[1] == "crafting_table" else 0
             near = int(self._table_near(st["pos"]))
             lv = lambda n: 0 if n <= 0 else 1 if n <= 2 else 2 if n <= 4 else 3
-            if os.environ.get("MC_PLAN_COUNTS", "0") == "1":
+            if FULL:
+                f_near = int(self._table_near(st["pos"], block="furnace"))
+                seen = 0
+                if os.environ.get("MC_SEEN", "1") == "1" and front == 0:
+                    # what is seen straight ahead beyond reach (note 137): the nearest resource within 25 degrees of
+                    # facing and 12 blocks; a clean stand-in for recognising an object in view (a shortcut, like the
+                    # other senses), so the way to a resource out of reach can be planned
+                    far = self._ahead(st, RESOURCES, reach=12.0, half_angle=25.0)
+                    seen = next((i for i, names in enumerate(FRONT) if far is not None and far[1] in names), 0)
+                body["plan_parts"] = ([(min(int(inv.get(k, 0)), CAPS[k]), CAPS[k] + 1) for k in HELD]
+                                      + [(front, len(FRONT)), (seen, len(FRONT)), (near, 2), (f_near, 2)])
+            elif os.environ.get("MC_PLAN_COUNTS", "0") == "1":
                 # exact counts (note 136): levels lumped "2 logs" with "1 log" and planks 3 with 4, the very counts
                 # the recipes turn on
                 c = lambda k, cap: min(int(inv.get(k, 0)), cap)
@@ -166,16 +235,27 @@ class MinecraftWorld(Game):
             else:
                 body["plan_parts"] = [(lv(inv.get("oak_log", 0)), 4), (lv(inv.get("oak_planks", 0)), 4),
                                       (lv(inv.get("stick", 0)), 4), (min(inv.get("crafting_table", 0), 1), 2), (front, 3), (near, 2)]
-            body["around"] = np.array([front == 0, front == 1, front == 2, near == 0, near == 1], np.float32)
+            if FULL:
+                body["around"] = np.array([front == i for i in range(len(FRONT))] + [seen == i for i in range(len(FRONT))]
+                                          + [near == 0, near == 1, f_near == 0, f_near == 1], np.float32)
+            else:
+                body["around"] = np.array([front == 0, front == 1, front == 2, near == 0, near == 1], np.float32)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
 
     def _log_ahead(self, st, reach=4.5, half_angle=40.0):
         """The nearest log within reach of the eye whose direction is within half_angle degrees of facing (any
         height), as (x, y, z), or None."""
-        if "oak_log" not in self.world.index:
+        found = self._ahead(st, ("oak_log",), reach, half_angle)
+        return None if found is None else found[0]
+
+    def _ahead(self, st, kinds, reach=4.5, half_angle=40.0):
+        """The nearest block of one of `kinds` within reach of the eye, within half_angle degrees of facing (any
+        height): ((x, y, z), name), or None."""
+        ids = [self.world.index[k] for k in kinds if k in self.world.index]
+        if not ids:
             return None
-        at = np.argwhere(self.world.blocks == self.world.index["oak_log"])
+        at = np.argwhere(np.isin(self.world.blocks, ids))
         if not len(at):
             return None
         xyz = at[:, [2, 0, 1]] + self.world.origin
@@ -189,13 +269,14 @@ class MinecraftWorld(Game):
         if not ok.any():
             return None
         i = np.flatnonzero(ok)[np.argmin(dist[ok])]
-        return tuple(int(v) for v in xyz[i])
+        y, z, x = at[i]
+        return tuple(int(v) for v in xyz[i]), self.world.palette[self.world.blocks[y, z, x]]
 
-    def _table_near(self, pos, reach=4.0):
-        """A crafting table standing within reach (crafting at it works from here)."""
-        if "crafting_table" not in self.world.index:
+    def _table_near(self, pos, reach=4.0, block="crafting_table"):
+        """A crafting table (or another block) standing within reach (crafting at it works from here)."""
+        if block not in self.world.index:
             return False
-        at = np.argwhere(self.world.blocks == self.world.index["crafting_table"])   # [y, z, x]
+        at = np.argwhere(self.world.blocks == self.world.index[block])   # [y, z, x]
         if not len(at):
             return False
         xyz = at[:, [2, 0, 1]] + self.world.origin + 0.5
@@ -229,21 +310,34 @@ class MinecraftWorld(Game):
             self.bot.act(ms=60, pitch=0.5 if a == "look up" else -0.5)
         elif a == "mine":
             hit = self.world.crosshair(before["pos"], before["yaw"], before["pitch"])
-            if (hit is None or hit[1] not in ("oak_log", "crafting_table")) and os.environ.get("MC_MINE_REACH", "1") == "1":
+            if FULL:
+                # a resource within reach ahead comes first; a table or furnace only when the crosshair is on it and
+                # no resource is in reach (note 137: digging up the table it had just placed, by chance of where the
+                # crosshair fell, made the same step lead to two different situations)
+                ahead = self._ahead(before, RESOURCES)
+                if ahead is None:   # then a table or furnace within reach ahead, picked up to be carried
+                    ahead = self._ahead(before, ("crafting_table", "furnace"))
+                hit = ahead if ahead is not None else hit
+            keep = ("oak_log", "crafting_table") + (STONY if FULL else ())
+            if not FULL and (hit is None or hit[1] not in keep) and os.environ.get("MC_MINE_REACH", "1") == "1":
                 # a motor program (note 136): a log within reach ahead, at any height, is reached for (the bot looks at
                 # it as it digs); before, the logs above and below eye level needed a look up or down first, and
                 # "facing the trunk" and "facing away" looked the same once the log at eye level was gone
-                ahead = self._log_ahead(before)
-                hit = (ahead, "oak_log") if ahead is not None else hit
+                ahead = self._ahead(before, RESOURCES)
+                hit = ahead if ahead is not None else hit
             if hit is not None and hit[1] in MINEABLE:   # (not the goal blocks, walls or floor)
-                r = self.bot.dig(hit[0])
+                # the best pickaxe held for stone and ores (choosing the tool is part of the motor program, note 137)
+                tool = (next((k for k in PICKAXES if before["inventory"].get(k, 0) > 0), None)
+                        if hit[1] in STONY else None)
+                r = self.bot.dig(hit[0], tool=tool)
                 info["mined"] = r.get("dug")
                 if r.get("dug"):
                     self.world.apply([[*hit[0], "air"]])   # known now; the server's update may come later
                 self.server.command(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}", wait=0.5)
         elif a in CRAFTS:
             info["crafted"] = self.bot.craft(CRAFTS[a]).get("crafted", False)
-        elif a == "place table":
+        elif a in ("place table", "place furnace"):
+            item = "crafting_table" if a == "place table" else "furnace"
             # on the first free spot: in front, then either side, then behind (where it goes is a motor detail; the
             # trunk is often in front; note 135)
             st_ = self.bot.state()
@@ -254,10 +348,17 @@ class MinecraftWorld(Game):
                 spot = (int(math.floor(st_["pos"][0] - 1.6 * math.sin(y_))), int(math.floor(st_["pos"][2] - 1.6 * math.cos(y_))))
                 if spot == here or self.world.name_at(spot[0], GROUND_Y, spot[1]) not in ("air", None):
                     continue
-                if self.bot.place_table((spot[0], GROUND_Y - 1, spot[1])).get("placed", False):
+                if self.bot.place_table((spot[0], GROUND_Y - 1, spot[1]), item=item).get("placed", False):
                     info["placed"] = True
-                    self.world.apply([[spot[0], GROUND_Y, spot[1], "crafting_table"]])
+                    self.world.apply([[spot[0], GROUND_Y, spot[1], item]])
                     break
+        elif a == "attack":
+            info["hit"] = self.bot.attack().get("hit")
+            self.server.command(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}", wait=0.3)
+        elif a == "eat":
+            info["ate"] = self.bot.eat().get("ate")
+        elif a == "smelt":
+            info["smelted"] = False   # stage R3 (note 137)
         st = self.bot.state()
         if self.world.apply(st["changes"]) or info.get("mined"):
             self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
@@ -269,7 +370,9 @@ class MinecraftWorld(Game):
         turned = (st["yaw"] - before["yaw"] + math.pi) % (2 * math.pi) - math.pi
         info.update(correct=bool(done and reward > 0), steps=self.steps, timeout=timeout, done=done or timeout,
                     inventory=dict(st["inventory"]))
-        return self._obs(st, motion=[(turned, moved)]), reward, done or timeout, info
+        obs = self._obs(st, motion=[(turned, moved)])
+        info["final_body"] = obs.body   # what the last step reached (the planner records it; note 137)
+        return obs, reward, done or timeout, info
 
     def _score(self, st, info):
         L = self.lesson

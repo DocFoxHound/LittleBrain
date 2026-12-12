@@ -168,10 +168,20 @@ class BrainAgent:
             if changed and not (HIPPOCAMPAL & set(self.b.ablated)):
                 # a change of what is wanted sets off a burst of replay through the model (note 97)
                 wm.dream(int(os.environ.get("WM_REPLAN", "400")))
+        if os.environ.get("PLAN_GOALS", "0") == "1" and hasattr(wm, "set_goal"):
+            wm.set_goal(getattr(self.b, "current_goal", None))   # values per goal (note 137)
         if self.wm_prev is not None and self.learn:
             p_, a_, r_, o_ = self.wm_prev
             if p_.shape == phi.shape:
+                v_before = wm.value(p_)
                 wm.observe(p_, a_, r_, phi, o_)
+                if os.environ.get("ATTN_VALUE", "0") == "1":
+                    # value-driven attention taught by progress (note 137): what was straight ahead when a step brought
+                    # the goal nearer (the planner's value rose) becomes worth looking at for this goal; the reward
+                    # alone came at the end of a chain, when what was ahead had nothing to do with it
+                    gain = wm.value(phi) - v_before
+                    if gain > 0 and getattr(self, "attn_ahead", None) is not None:
+                        self._teach_template(self.attn_ahead, gain)
         self.wm_prev, self.wm_phi = None, phi
         if not (HIPPOCAMPAL & set(self.b.ablated)):
             q = wm.q(phi)
@@ -600,6 +610,22 @@ class BrainAgent:
                     self.b.record_waking_outcome(rpe)
         return rpe
 
+    def _teach_template(self, ch, signal):
+        """Move the attentional template (of the current goal, note 133) toward the features in ch by signal."""
+        if not self.learn or ch is None:
+            return
+        f, mean = ch
+        tm = getattr(self.b, "attn_template", None)
+        tm = np.zeros(3) if tm is None else np.asarray(tm, float)
+        tm = tm + float(os.environ.get("ATTN_LR", "2.0")) * float(signal) * (f - mean)
+        nrm = np.linalg.norm(tm)
+        self.b.attn_template = (tm * min(1.0, 5.0 / nrm) if nrm > 0 else tm).astype(np.float32)
+        goal = getattr(self.b, "current_goal", None)
+        if goal is not None:   # one template per goal (note 133)
+            if getattr(self.b, "attn_templates", None) is None:
+                self.b.attn_templates = {}
+            self.b.attn_templates[goal] = self.b.attn_template.copy()
+
     def _new_abstract_planner(self, n):
         """The planner over what is seen or carried: PLAN_TABULAR=1 keeps only the situations met (note 136)."""
         if os.environ.get("PLAN_TABULAR", "0") == "1":
@@ -612,6 +638,10 @@ class BrainAgent:
         """The planner's state from what is carried: one pattern per combination (pattern separation of a clean,
         low-dimensional sense; note 101), of present / absent, or with HELD_LEVELS=1 and counts given, of how much
         (none, 1-2, 3-4, 5+; note 134: "enough planks left" can then be told)."""
+        if (os.environ.get("PLAN_PARTS", "0") == "1" and "plan_parts" in body
+                and os.environ.get("PLAN_TABULAR", "0") == "1" and os.environ.get("PLAN_KEYS", "0") == "1"):
+            from world_model import Situation   # the parts themselves as the key (note 137)
+            return Situation(int(v_) for v_, n_ in body["plan_parts"])
         if os.environ.get("PLAN_PARTS", "0") == "1" and "plan_parts" in body:
             # the game's summary of the situation as parts, each (value, number of values) (note 135): what is
             # carried and what is around (what is in front within reach, a table nearby), so that what an action
@@ -782,22 +812,13 @@ class BrainAgent:
             # like from what it is eating), not to wherever attention happened to be
             ch = self.attn_ahead
         if (self.learn and ch is not None and self.attended is not None and os.environ.get("SACCADE_READ") == "learned"
-                and (float(self.last_rpe) > 0 or os.environ.get("ATTN_NEG", "0") == "1")):
+                and (float(self.last_rpe) > 0 or os.environ.get("ATTN_NEG", "0") == "1")
+                and os.environ.get("ATTN_VALUE", "0") != "1"):
             # only better-than-expected outcomes teach it by default (note 131): the many slightly negative errors of
             # unrewarded steps otherwise erased what the rare rewards taught
             # value-driven attention (note 131): what the eye fixated before a better-than-expected outcome becomes
             # worth looking at (and worse-than-expected less so)
-            f, mean = ch
-            tm = getattr(self.b, "attn_template", None)
-            tm = np.zeros(3) if tm is None else np.asarray(tm, float)
-            tm = tm + float(os.environ.get("ATTN_LR", "2.0")) * float(self.last_rpe) * (f - mean)
-            nrm = np.linalg.norm(tm)
-            self.b.attn_template = (tm * min(1.0, 5.0 / nrm) if nrm > 0 else tm).astype(np.float32)
-            goal = getattr(self.b, "current_goal", None)
-            if goal is not None:   # one template per goal (note 133)
-                if getattr(self.b, "attn_templates", None) is None:
-                    self.b.attn_templates = {}
-                self.b.attn_templates[goal] = self.b.attn_template.copy()
+            self._teach_template(ch, float(self.last_rpe))
         if (self.bias_lr > 0 and not self.wm_moving and not self.moves and self.learn
                 and getattr(self.b, "action_bias", None) is not None):
             self.b.action_bias[int(action)] += self.bias_lr * float(self.last_rpe)
@@ -813,7 +834,12 @@ class BrainAgent:
             if self.last_info.get("timeout"):
                 pass   # a time limit is not where episodes end: don't teach the model that it is (note 97)
             elif self.episode_over or bool(self.last_info.get("done", False)):
-                wm.observe(self.wm_phi, action, float(reward), None, o_)
+                fb = self.last_info.get("final_body")
+                if fb is not None and hasattr(wm, "set_goal") and "plan_parts" in fb:
+                    # where the last step led, for planning toward other goals through it (note 137)
+                    wm.observe(self.wm_phi, action, float(reward), None, o_, reached=self._held_phi(fb))
+                else:
+                    wm.observe(self.wm_phi, action, float(reward), None, o_)
             else:
                 self.wm_prev = (self.wm_phi, action, float(reward), o_)
         # remember this turn for the next cue's temporal-difference credit, unless the episode ended here
