@@ -98,6 +98,32 @@ def _kernel(sigma):
     return (K / K.sum(1, keepdims=True)).astype(np.float32)
 
 
+_SLEEP_POS = {}   # (id of brain, source group) -> its positions on the GPU (not saved with the brain)
+
+
+def _sleep_gpu(brain, src):
+    """cupy and the source group's positions on the GPU, when sleep's sampling may use it (fast mode, a GPU,
+    SLEEP_GPU not 0); else None (exact mode keeps the CPU code)."""
+    if (not FUSED or os.environ.get("LITTLEBRAIN_FAST", "1") != "1" or cupy_mod() is None
+            or os.environ.get("SLEEP_GPU", "1") == "0"):
+        return None
+    cp = cupy_mod()
+    key = (id(brain), src)
+    if key not in _SLEEP_POS:
+        p = cp.asarray(to_host(brain.pos[src]), dtype=cp.float64)
+        _SLEEP_POS[key] = (cp, p, (p * p).sum(1))
+    return _SLEEP_POS[key]
+
+
+def cupy_mod():
+    try:
+        import cupy
+        cupy.cuda.runtime.getDeviceCount()
+        return cupy
+    except Exception:
+        return None
+
+
 def _rowwise_search(cdf, u):
     """searchsorted for each row of cdf with that row's u, in one call (works on CPU and GPU)."""
     xp = xpof(cdf)
@@ -847,16 +873,28 @@ class Brain:
         for p in [int(v) for v in to_host(np.unique(pid))]:
             src, spread, kind = bank.paths[p]
             sel = np.flatnonzero(pid == p)
+            gpu = _sleep_gpu(self, src)
             for i in range(0, len(sel), chunk):
                 rows = sel[i:i + chunk]
-                d = np.linalg.norm(pos[key][cells[rows], None, :] - pos[src][None, :, :], axis=2)
-                w = np.exp(-d / spread) if kind == "local" else np.exp(-d ** 2 / (2 * spread ** 2))
-                cdf = np.cumsum(w, axis=1)
                 k = xp.arange(CHOICES, dtype=np.uint64)[None, :]
                 gen = (bank.gen[cells[rows], br[rows], sl[rows]].astype(np.uint64) + np.uint64(1))[:, None]
-                u = _hash_uniform(bank.ids[cells[rows], 0, 0][:, None], bank.slot[0][br[rows], sl[rows]][:, None],
-                                  gen * np.uint64(256) + k) * cdf[:, -1:]
-                cand = self.index[src][_rowwise_search(cdf, u)]                          # (rows, CHOICES)
+                h = _hash_uniform(bank.ids[cells[rows], 0, 0][:, None], bank.slot[0][br[rows], sl[rows]][:, None],
+                                  gen * np.uint64(256) + k)
+                if gpu is not None:
+                    # the sampling of candidates on the GPU in fast mode (note 139: this took ~15 s of each ~17 s
+                    # sleep on the CPU); distances from a matrix product, sums in double precision
+                    cp, psrc, psq = gpu
+                    a_ = cp.asarray(pos[key][cells[rows]], dtype=cp.float64)
+                    d2 = cp.maximum((a_ * a_).sum(1)[:, None] + psq[None, :] - 2.0 * (a_ @ psrc.T), 0.0)
+                    w = cp.exp(-cp.sqrt(d2) / spread) if kind == "local" else cp.exp(-d2 / (2 * spread ** 2))
+                    cdf = cp.cumsum(w, axis=1)
+                    pick = to_host(_rowwise_search(cdf, cp.asarray(h, dtype=cp.float64) * cdf[:, -1:]))
+                else:
+                    d = np.linalg.norm(pos[key][cells[rows], None, :] - pos[src][None, :, :], axis=2)
+                    w = np.exp(-d / spread) if kind == "local" else np.exp(-d ** 2 / (2 * spread ** 2))
+                    cdf = np.cumsum(w, axis=1)
+                    pick = _rowwise_search(cdf, h * cdf[:, -1:])
+                cand = self.index[src][pick]                                              # (rows, CHOICES)
                 if self._log:
                     a = da[:, None] * R[:, anchor[rows]]                                  # (moments, rows)
                     X = R[:, cand.ravel()].reshape(len(da), len(rows), CHOICES)

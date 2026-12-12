@@ -39,31 +39,55 @@ class CraftWorld(MinecraftWorld):
         self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near"),
                        **lesson}
 
+    def _cmd(self, cmd):
+        """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
+        self.server.command(cmd, wait=0.0)
+
+    def _clear(self):
+        h, y0 = self.half - 1, GROUND_Y
+        self._cmd(f"fill {-h} {y0} {-h} {h} {y0 + 8} {h} minecraft:air")
+        self._cmd(f"fill {-h} {y0 - 1} {-h} {h} {y0 - 1} {h} minecraft:grass_block")
+        self._cmd("kill @e[type=item]")
+        self.placed = []
+
     def reset(self):
         L = self.lesson
         self._clear()
-        self.server.command(f"clear {self.name}")
+        self._cmd(f"clear {self.name}")
         face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
-        self.server.command(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0", wait=0.3)
+        self._cmd(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0")
         start = dict(L.get("start") or {})
         # a table and a furnace standing nearby, or carried (to be placed), or absent
         for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 0)), ("furnace", L.get("furnace"), (-2, 0))):
             where = self.rng.choice(where.split("|")) if where else None
             if where == "near":
-                self.server.command(f"setblock {dx} {GROUND_Y} {dz} minecraft:{block}")
+                self._cmd(f"setblock {dx} {GROUND_Y} {dz} minecraft:{block}")
             elif where == "held":
                 start[block] = start.get(block, 0) + 1
         for item, n in start.items():
-            self.server.command(f"give {self.name} minecraft:{item} {int(n)}")
+            self._cmd(f"give {self.name} minecraft:{item} {int(n)}")
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
-        self.server.command("say ok", wait=0.3)
-        st = self.bot.state()
+        self.server.sync()
+        st = self._settled()
         self.world = World(self.bot.grid(r=12, down=3, up=10))
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
         self.start_inv = dict(st["inventory"])
         return self._obs(st, first=True)
+
+    def _settled(self):
+        """The bot's state once its inventory stops changing (a late update was credited to the next action)."""
+        st = self.bot.state()
+        for _ in range(8):
+            time.sleep(0.04)
+            st2 = self.bot.state()
+            st2["changes"] = st["changes"] + st2["changes"]
+            same = st2["inventory"] == st["inventory"]
+            st = st2
+            if same:
+                break
+        return st
 
     def facts(self, st):
         """What is carried and what stands around: the plain facts the rules are learned from."""
@@ -122,20 +146,15 @@ class CraftWorld(MinecraftWorld):
                 info["mined"] = r.get("dug")
                 if r.get("dug"):
                     self.world.apply([[*hit[0], "air"]])
-                self.server.command(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}", wait=0.5)
+                self._cmd(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}")
+                self.server.sync()
         elif a == "attack":
             info["hit"] = self.bot.attack().get("hit")
         elif a == "eat":
             info["ate"] = self.bot.eat().get("ate")
-        st = self.bot.state()
-        for _ in range(4):   # until the inventory stops changing: a late update was credited to the next action
-            time.sleep(0.12)
-            st2 = self.bot.state()
-            st2["changes"] = st["changes"] + st2["changes"]
-            same = st2["inventory"] == st["inventory"]
-            st = st2
-            if same:
-                break
+        t_settle = time.perf_counter()
+        st = self._settled()
+        self.settle_s = getattr(self, "settle_s", 0.0) + time.perf_counter() - t_settle
         if self.world.apply(st["changes"]) or info.get("mined"):
             self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last = st
@@ -161,9 +180,10 @@ class CraftWorld(MinecraftWorld):
             fuel = next((k for k in FUEL if inv.get(k, 0) > 0), None)
             if fuel is None:
                 return False
-            self.server.command(f"clear {self.name} minecraft:{fuel} 1")
+            self._cmd(f"clear {self.name} minecraft:{fuel} 1")
             self.fuel_left = FUEL[fuel]
         self.fuel_left -= 1
-        self.server.command(f"clear {self.name} minecraft:raw_iron 1")
-        self.server.command(f"give {self.name} minecraft:iron_ingot 1", wait=0.4)
+        self._cmd(f"clear {self.name} minecraft:raw_iron 1")
+        self._cmd(f"give {self.name} minecraft:iron_ingot 1")
+        self.server.sync()
         return True

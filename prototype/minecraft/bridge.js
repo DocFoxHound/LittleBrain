@@ -100,7 +100,7 @@ async function handle (m) {
   if (m.cmd === 'craft') {  // once more after a moment if it failed: the bot's view may not have caught up (note 135)
     const r = await craftOnce(m)
     if (r.crafted) return r
-    await new Promise(res => setTimeout(res, 400))
+    await new Promise(res => setTimeout(res, Number(process.env.CRAFT_RETRY_MS || 150)))
     return await craftOnce(m)
   }
   if (m.cmd === 'craft_once') {  // craft one of an item, at a crafting table within reach if one is needed (note 133)
@@ -119,9 +119,13 @@ async function handle (m) {
     if (!recipes.length && table) { recipes = bot.recipesFor(item.id, null, 1, table); use = table }
     if (!recipes.length) return { crafted: false, why: 'no recipe with what is held' + (table ? '' : ' (no table near)') }
     try {
+      const had = bot.inventory.count(item.id)
       await bot.craft(recipes[0], 1, use)
-      // let the server confirm before anything else: crafting again at once lost items (note 134)
-      await new Promise(r => setTimeout(r, Number(process.env.CRAFT_SETTLE_MS || 250)))
+      // let the server confirm before anything else: crafting again at once lost items (note 134); wait until the
+      // item has arrived (at most CRAFT_SETTLE_MS), not a fixed time (note 139)
+      const until = Date.now() + Number(process.env.CRAFT_SETTLE_MS || 250)
+      while (bot.inventory.count(item.id) <= had && Date.now() < until) await new Promise(r => setTimeout(r, 25))
+      await new Promise(r => setTimeout(r, 30))
       return { crafted: true }
     } catch (e) { return { crafted: false, why: String(e) } }
   }
@@ -190,7 +194,10 @@ async function handle (m) {
     const ground = bot.blockAt(front)
     const above = bot.blockAt(front.offset(0, 1, 0))
     if (!ground || ground.name === 'air' || !above || above.name !== 'air') return { placed: false, why: 'no room' }
-    try { await bot.equip(it, 'hand'); await bot.placeBlock(ground, new Vec3(0, 1, 0)); await new Promise(r => setTimeout(r, 250)); return { placed: true } } catch (e) { return { placed: false, why: String(e) } }
+    try { await bot.equip(it, 'hand'); await bot.placeBlock(ground, new Vec3(0, 1, 0))
+      const until = Date.now() + 250   // until the item has left the inventory (note 139)
+      while (bot.inventory.count(it.type) >= it.count && Date.now() < until) await new Promise(r => setTimeout(r, 25))
+      return { placed: true } } catch (e) { return { placed: false, why: String(e) } }
   }
   if (m.cmd === 'quit') { bot.quit(); setTimeout(() => process.exit(0), 200); return { bye: true } }
   return { error: 'unknown command ' + m.cmd }

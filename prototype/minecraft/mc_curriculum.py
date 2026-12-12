@@ -101,6 +101,45 @@ if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
 MASTERED, WINDOW = 0.7, 20
 
 
+class Timer:
+    """Where a step's time goes (MC_TIMING=1): wraps the agent's, the game's and the bridge's calls from outside and
+    adds up seconds by name; `take()` returns the totals since the last call and starts again."""
+
+    def __init__(self):
+        self.t = {}
+
+    def wrap(self, obj, name, label=None):
+        import functools
+        f = getattr(obj, name)
+        label = label or name
+
+        @functools.wraps(f)
+        def timed(*args, **kw):
+            t0 = time.perf_counter()
+            try:
+                return f(*args, **kw)
+            finally:
+                self.t[label] = self.t.get(label, 0.0) + time.perf_counter() - t0
+        setattr(obj, name, timed)
+
+    def wrap_call(self, bot):
+        """The bridge's commands, by command."""
+        f = bot.call
+
+        def timed(cmd, **kw):
+            t0 = time.perf_counter()
+            try:
+                return f(cmd, **kw)
+            finally:
+                k = "bridge " + cmd
+                self.t[k] = self.t.get(k, 0.0) + time.perf_counter() - t0
+        bot.call = timed
+
+    def take(self):
+        out, self.t = self.t, {}
+        return {k: round(v, 3) for k, v in out.items()}
+
+
 def main():
     if os.environ.get("MC_WORLD") == "craft":
         from mc_craft import CraftWorld as MinecraftWorld, GOALS, TREE, ITEMS
@@ -129,13 +168,29 @@ def main():
         a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
         a.goal_names = list(GOALS)
         a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))
+    timer = None
+    if os.environ.get("MC_TIMING") == "1":
+        timer = Timer()
+        timer.wrap(g, "step", "game step")
+        timer.wrap(g, "_obs", "game: view and senses")
+        timer.wrap(g, "reset", "game reset")
+        timer.wrap(g.server, "command", "game: server commands")
+        timer.wrap(g.view, "draw", "game: drawing the view")
+        timer.wrap_call(g.bot)
+        if a is not None:
+            timer.wrap(a, "begin_turn", "brain decision")
+            timer.wrap(a, "choose", "brain: looking")
+            timer.wrap(a, "finish_turn", "brain learning")
+            if getattr(a, "rules", None) is not None:   # (on the class: the rules are saved with the brain)
+                timer.wrap(type(a.rules), "plan", "brain: rule plan")
+                timer.wrap(type(a.rules), "observe", "brain: rule learning")
     episodes = open(out / "episodes.jsonl", "a")
     lessons = open(out / "lessons.jsonl", "a")
     t0 = time.perf_counter()
     try:
         for li, L in enumerate(LESSONS[first:], start=first):
             results = []
-            while len(results) < L["cap"]:
+            while len(results) < min(L["cap"], int(os.environ.get("MC_CAP", "1000000"))):
                 goal = str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree") else L["goal"]
                 g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal")}, goal=goal)
                 obs = g.reset()
@@ -161,7 +216,11 @@ def main():
                                                rules=info.get("rules_known"),
                                                reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
                                                inventory=info.get("inventory"),
-                                               minutes=round((time.perf_counter() - t0) / 60, 1))) + "\n")
+                                               minutes=round((time.perf_counter() - t0) / 60, 1),
+                                               timing=(dict(timer.take(), **{"game: settle wait": round(getattr(g, "settle_s", 0.0), 3)})
+                                                       if timer else None))) + "\n")
+                if timer:
+                    g.settle_s = 0.0
                 episodes.flush()
                 if len(results) >= WINDOW and np.mean(results[-WINDOW:]) >= MASTERED:
                     break

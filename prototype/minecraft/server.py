@@ -37,6 +37,21 @@ class Server:
         time.sleep(wait)
         return self.lines[n:]
 
+    def sync(self, timeout=2.0):
+        """Wait until the server has handled every command sent so far (note 139): it handles them in order, so
+        a marker's echo in the log means the rest are done; instead of a fixed sleep after each command."""
+        self._mark = getattr(self, "_mark", 0) + 1
+        tag = f"sync-{self._mark}"
+        n = len(self.lines)
+        self.proc.stdin.write(f"say {tag}\n")
+        self.proc.stdin.flush()
+        end = time.time() + timeout
+        while time.time() < end:
+            if any(tag in line for line in self.lines[n:]):
+                return True
+            time.sleep(0.005)
+        return False
+
     def stop(self):
         if self.proc.poll() is None:
             self.command("stop", wait=0)
