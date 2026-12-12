@@ -86,7 +86,15 @@ STONE_BACKWARD = [   # each starts on the way from 3 logs (3 spare planks, 2 sti
     dict(name="stone pickaxe: from a tree and stone, anywhere", kind="make", goal="stone_pickaxe", boulder=True,
          max_steps=160, cap=150),
 ]
-_SETS = {"tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# the crafting sandbox (note 138, MC_WORLD=craft): raw materials given; free play first, then goals across the tree
+PILE = {"oak_log": 6, "cobblestone": 12, "coal": 3, "raw_iron": 6}
+SANDBOX = [
+    dict(name="free play", kind="sandbox", goal="none", start=PILE, table="near|held", furnace="near|held",
+         max_steps=40, cap=int(os.environ.get("MC_PLAY", "15")), play=True),
+    dict(name="the crafting tree", kind="sandbox", goal="*tree", start=PILE, table="near|held", furnace="near|held",
+         max_steps=30, cap=300),
+]
+_SETS = {"sandbox": SANDBOX, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -94,7 +102,12 @@ MASTERED, WINDOW = 0.7, 20
 
 
 def main():
-    from mc_world import MinecraftWorld, GOALS, TARGETS
+    if os.environ.get("MC_WORLD") == "craft":
+        from mc_craft import CraftWorld as MinecraftWorld, GOALS, TREE, ITEMS
+        TARGETS = TREE + ("iron_ingot",)
+        os.environ.setdefault("HELD_COUNT", str(len(ITEMS)))
+    else:
+        from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server
     brain_path, out = sys.argv[1], Path(sys.argv[2])
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
@@ -102,7 +115,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("GOAL_COUNT", str(len(GOALS)))
     from mc_world import HELD, FRONT
-    os.environ.setdefault("HELD_COUNT", str(len(HELD)))
+    os.environ.setdefault("HELD_COUNT", str(len(HELD)))   # (already set for the sandbox)
     os.environ.setdefault("AROUND_COUNT", str(2 * len(FRONT) + 4 if len(FRONT) > 3 else len(FRONT) + 2))
     rand = os.environ.get("MC_RANDOM") == "1"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))    # stopping the run stops its server (finally below)
@@ -123,7 +136,7 @@ def main():
         for li, L in enumerate(LESSONS[first:], start=first):
             results = []
             while len(results) < L["cap"]:
-                goal = L["goal"] if L["goal"] != "*" else str(rng.choice(TARGETS))
+                goal = str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree") else L["goal"]
                 g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
@@ -142,7 +155,10 @@ def main():
                     if done:
                         break
                 results.append(bool(info.get("correct")) or (L["kind"] == "chop" and total >= L.get("count", 1)))
+                if a is not None and getattr(a, "rules", None) is not None:
+                    info["rules_known"] = len(a.rules.succ)
                 episodes.write(json.dumps(dict(lesson=L["name"], goal=goal, success=results[-1], steps=info["steps"],
+                                               rules=info.get("rules_known"),
                                                reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
                                                inventory=info.get("inventory"),
                                                minutes=round((time.perf_counter() - t0) / 60, 1))) + "\n")
@@ -158,7 +174,7 @@ def main():
             print(json.dumps(summary), flush=True)
             if b is not None:
                 b.save(str(out / "curriculum.brain"))
-            if not summary["mastered"] and os.environ.get("MC_STOP_ON_FAIL", "1") == "1":
+            if not summary["mastered"] and not L.get("play") and os.environ.get("MC_STOP_ON_FAIL", "1") == "1":
                 print("stopping: each lesson builds on the one before (MC_STOP_ON_FAIL=0 goes on)", flush=True)
                 break
     finally:

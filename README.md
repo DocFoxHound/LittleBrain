@@ -201,6 +201,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 128. [Planner saved and situated](notes/135-planner-saved-and-situated.md): the planner is saved with the brain and knows what is in front and whether a table stands nearby; every pickaxe lesson learned in 20 episodes; mining still never tried
 129. [Pickaxe from a tree](notes/136-pickaxe-from-a-tree.md): a planner over the situations met that values by the best action and replays backwards, exact counts, mining that reaches: the whole curriculum learned, a pickaxe from a tree anywhere ~0.6-0.7 (one run)
 130. [Stone, and a change of approach](notes/137-stone-and-a-change-of-approach.md): the stone pickaxe at the stone learned, from 3 logs not; the exact-situation planner does not scale: learn the crafting tree as rules first (owner's idea), then tools, then raw materials
+131. [Crafting sandbox and rules](notes/138-crafting-sandbox-and-rules.md): rules of action learned in play and a plan backward from the goal; most of the crafting tree in 15 episodes of play and 28 of goals (20 minutes)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

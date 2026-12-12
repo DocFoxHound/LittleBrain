@@ -58,6 +58,12 @@ class Bot:
             kw["item"] = item
         return self.call("place_table", **kw)
 
+    def smelt_start(self):
+        return self.call("smelt_start")
+
+    def smelt_take(self):
+        return self.call("smelt_take")
+
     def attack(self):
         return self.call("attack")
 

@@ -1,0 +1,169 @@
+"""The crafting sandbox (note 138): the room with raw materials given, for learning the whole crafting tree as rules.
+
+One fixed action set for this and the later stages (tools, raw materials): moving, mining, attacking, eating, one
+craft action per item of the tree, placing a table or a furnace, smelting. The brain is told the goal
+(obs.body["goal"], or "none" in free play) and feels what it carries and what stands around it as plain facts
+(obs.body["state"]: item counts, and "table_near" / "furnace_near" as 0 or 1), from which it learns rules.
+"""
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from games.core import Observation   # noqa: E402
+from mc_world import MinecraftWorld, GROUND_Y   # noqa: E402
+from block_world import World        # noqa: E402
+
+TREE = ("oak_planks", "stick", "crafting_table", "furnace", "torch", "chest",
+        "wooden_pickaxe", "wooden_axe", "wooden_shovel", "wooden_sword",
+        "stone_pickaxe", "stone_axe", "stone_shovel", "stone_sword",
+        "iron_pickaxe", "iron_axe", "iron_shovel", "iron_sword")
+RAW = ("oak_log", "cobblestone", "coal", "raw_iron")
+ITEMS = RAW + ("iron_ingot",) + TREE
+MOVES = ("forward", "turn left", "turn right", "jump forward", "look up", "look down")
+ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) + ("place table", "place furnace",
+                                                                                 "smelt")
+FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of fuel
+GOALS = ("none",) + TREE + ("iron_ingot",)
+
+
+class CraftWorld(MinecraftWorld):
+    action_names = ACTIONS
+    n_actions = len(ACTIONS)
+
+    def set_lesson(self, **lesson):
+        self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near"),
+                       **lesson}
+
+    def reset(self):
+        L = self.lesson
+        self._clear()
+        self.server.command(f"clear {self.name}")
+        face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
+        self.server.command(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0", wait=0.3)
+        start = dict(L.get("start") or {})
+        # a table and a furnace standing nearby, or carried (to be placed), or absent
+        for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 0)), ("furnace", L.get("furnace"), (-2, 0))):
+            where = self.rng.choice(where.split("|")) if where else None
+            if where == "near":
+                self.server.command(f"setblock {dx} {GROUND_Y} {dz} minecraft:{block}")
+            elif where == "held":
+                start[block] = start.get(block, 0) + 1
+        for item, n in start.items():
+            self.server.command(f"give {self.name} minecraft:{item} {int(n)}")
+        self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
+        self.steps = 0
+        self.server.command("say ok", wait=0.3)
+        st = self.bot.state()
+        self.world = World(self.bot.grid(r=12, down=3, up=10))
+        self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
+        self.last, self.goal_pos = st, None
+        self.start_inv = dict(st["inventory"])
+        return self._obs(st, first=True)
+
+    def facts(self, st):
+        """What is carried and what stands around: the plain facts the rules are learned from."""
+        inv = st["inventory"]
+        f = {k: int(inv.get(k, 0)) for k in ITEMS}
+        f["table_near"] = int(self._table_near(st["pos"]))
+        f["furnace_near"] = int(self._table_near(st["pos"], block="furnace"))
+        return f
+
+    def _obs(self, st, first=False, motion=None):
+        f = self.facts(st)
+        body = {"goal": self.lesson["goal"], "state": f,
+                "holding": np.array([float(f[k] > 0) for k in ITEMS], np.float32),
+                "amounts": np.array([float(f[k]) for k in ITEMS], np.float32)}
+        if first:
+            body["from_home"] = 1.0
+        img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
+        return Observation(img, body=body, motion=motion)
+
+    def step(self, action):
+        a = ACTIONS[int(action)]
+        before = self.last
+        info = {}
+        if a == "forward":
+            self.bot.act(ms=300, forward=True)
+        elif a == "jump forward":
+            self.bot.act(ms=300, forward=True, jump=True)
+        elif a in ("turn left", "turn right"):
+            self.bot.act(ms=60, turn=self.turn if a == "turn left" else -self.turn)
+        elif a in ("look up", "look down"):
+            self.bot.act(ms=60, pitch=0.5 if a == "look up" else -0.5)
+        elif a.startswith("craft "):
+            info["crafted"] = self.bot.craft(a[len("craft "):]).get("crafted", False)
+        elif a in ("place table", "place furnace"):
+            item = "crafting_table" if a == "place table" else "furnace"
+            here = (int(math.floor(before["pos"][0])), int(math.floor(before["pos"][2])))
+            info["placed"] = False
+            if before["inventory"].get(item, 0) > 0:
+                for turn in (0.0, math.pi / 2, -math.pi / 2, math.pi):
+                    y_ = before["yaw"] + turn
+                    spot = (int(math.floor(before["pos"][0] - 1.6 * math.sin(y_))),
+                            int(math.floor(before["pos"][2] - 1.6 * math.cos(y_))))
+                    if spot == here or self.world.name_at(spot[0], GROUND_Y, spot[1]) not in ("air", None):
+                        continue
+                    if self.bot.place_table((spot[0], GROUND_Y - 1, spot[1]), item=item).get("placed", False):
+                        info["placed"] = True
+                        self.world.apply([[spot[0], GROUND_Y, spot[1], item]])
+                        break
+        elif a == "smelt":
+            info["smelted"] = self._smelt(before)
+        elif a == "mine":
+            hit = self._ahead(before, ("crafting_table", "furnace", "oak_log", "stone", "cobblestone", "coal_ore",
+                                       "iron_ore"))
+            if hit is not None:
+                r = self.bot.dig(hit[0])
+                info["mined"] = r.get("dug")
+                if r.get("dug"):
+                    self.world.apply([[*hit[0], "air"]])
+                self.server.command(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}", wait=0.5)
+        elif a == "attack":
+            info["hit"] = self.bot.attack().get("hit")
+        elif a == "eat":
+            info["ate"] = self.bot.eat().get("ate")
+        st = self.bot.state()
+        for _ in range(4):   # until the inventory stops changing: a late update was credited to the next action
+            time.sleep(0.12)
+            st2 = self.bot.state()
+            st2["changes"] = st["changes"] + st2["changes"]
+            same = st2["inventory"] == st["inventory"]
+            st = st2
+            if same:
+                break
+        if self.world.apply(st["changes"]) or info.get("mined"):
+            self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
+        self.last = st
+        self.steps += 1
+        goal = self.lesson["goal"]
+        got = goal != "none" and st["inventory"].get(goal, 0) > self.start_inv.get(goal, 0)
+        reward, done = (1.0, True) if got else (0.0, False)
+        timeout = self.steps >= self.lesson["max_steps"] and not done
+        moved = math.hypot(st["pos"][0] - before["pos"][0], st["pos"][2] - before["pos"][2])
+        turned = (st["yaw"] - before["yaw"] + math.pi) % (2 * math.pi) - math.pi
+        obs = self._obs(st, motion=[(turned, moved)])
+        info.update(correct=bool(done), steps=self.steps, timeout=timeout, done=done or timeout,
+                    inventory=dict(st["inventory"]), final_body=obs.body)
+        return obs, reward, done or timeout, info
+
+    def _smelt(self, st):
+        """Smelting as a motor program (note 138): a furnace within reach, raw iron, and fuel (coal smelts 8, a plank
+        or log 1); the server swaps the items (opening the furnace through Mineflayer upset its inventory)."""
+        inv = st["inventory"]
+        if not self._table_near(st["pos"], block="furnace") or inv.get("raw_iron", 0) < 1:
+            return False
+        if self.fuel_left <= 0:
+            fuel = next((k for k in FUEL if inv.get(k, 0) > 0), None)
+            if fuel is None:
+                return False
+            self.server.command(f"clear {self.name} minecraft:{fuel} 1")
+            self.fuel_left = FUEL[fuel]
+        self.fuel_left -= 1
+        self.server.command(f"clear {self.name} minecraft:raw_iron 1")
+        self.server.command(f"give {self.name} minecraft:iron_ingot 1", wait=0.4)
+        return True

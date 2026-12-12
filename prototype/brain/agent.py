@@ -73,6 +73,12 @@ class BrainAgent:
         self.moves = False       # the character moves (buttons are directions): no per-button baseline (note 133)
         self.wm_abstract = os.environ.get("WM_ABSTRACT", "0") == "1" and self.place is not None
         self.wm_abs, self.active_wm, self.seed_ = None, None, seed
+        self.rules, self.rule_facts, self.rule_plan = None, None, None
+        if os.environ.get("RULES", "0") == "1":   # rules of action and a plan backward from the goal (note 138)
+            from rules import RuleModel
+            if getattr(brain, "rules", None) is None or brain.rules.k != n_actions:
+                brain.rules = RuleModel(n_actions)
+            self.rules = brain.rules
         saved = getattr(brain, "planner_abs", None)   # a planner saved with the brain is used again (note 135)
         if saved is not None and saved.k == n_actions:
             self.wm_abs = saved
@@ -717,6 +723,16 @@ class BrainAgent:
             self.active_wm = self.wm_abs
             self._wm_step(self.wm_abs, phi, obs.body)
             self.wm_done = True
+        if self.rules is not None and isinstance(obs.body.get("state"), dict):
+            # the plan's next step, or, with no plan, a pull toward actions little tried (note 138)
+            self.rule_facts = dict(obs.body["state"])
+            plan = self.rules.plan(self.rule_facts, obs.body.get("goal"))
+            self.rule_plan = plan
+            bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty()[:self.n]
+            if plan:
+                bonus = bonus * 0.0
+                bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))
+            self.plan_bonus = bonus.astype(np.float32)
         self.hearing = None
         if self.ear is not None:
             import cochlea
@@ -828,6 +844,11 @@ class BrainAgent:
             self._gaze_teach(self.gaze_now, self.last_rpe, reward=reward)
             done_ = self.episode_over or bool(self.last_info.get("done", False))
             self.gaze_prev, self.gaze_now = (None if done_ else self.gaze_now), None
+        if self.rules is not None and self.learn and self.rule_facts is not None:
+            after = (self.last_info.get("final_body") or {}).get("state")
+            if isinstance(after, dict):
+                self.rules.observe(self.rule_facts, action, after)
+            self.rule_facts = None
         wm = getattr(self, "active_wm", None)
         if wm is not None and self.wm_phi is not None and self.learn:
             o_ = self.last_info.get("outcome")

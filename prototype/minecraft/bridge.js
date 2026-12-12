@@ -13,6 +13,7 @@ const port = Number(process.argv[3] || 25570)
 const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: name, version: '26.1', auth: 'offline' })
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 let changes = []
+let lastFurnace = null
 
 bot.on('blockUpdate', (oldB, newB) => {
   if (newB && (!oldB || oldB.name !== newB.name)) changes.push([newB.position.x, newB.position.y, newB.position.z, newB.name])
@@ -138,6 +139,41 @@ async function handle (m) {
     bot.attack(target)
     await new Promise(r => setTimeout(r, 300))
     return { hit: target.name }
+  }
+  if (m.cmd === 'smelt_start') {   // put one item to smelt and fuel if needed into a furnace within reach (note 138)
+    const mcData = require('minecraft-data')(bot.version)
+    let fb = null
+    const c = bot.entity.position.floored()
+    for (let dx = -4; dx <= 4 && !fb; dx++) for (let dz = -4; dz <= 4 && !fb; dz++) for (let dy = -2; dy <= 2 && !fb; dy++) {
+      const b = bot.blockAt(c.offset(dx, dy, dz))
+      if (b && b.name === 'furnace' && b.position.offset(0.5, 0.5, 0.5).distanceTo(bot.entity.position) <= 4.5) fb = b
+    }
+    if (!fb) return { started: false, why: 'no furnace near' }
+    const input = bot.inventory.items().find(i => (m.inputs || ['raw_iron']).includes(i.name))
+    if (!input) return { started: false, why: 'nothing to smelt' }
+    const fuel = bot.inventory.items().find(i => (m.fuels || ['coal', 'charcoal', 'oak_planks', 'oak_log']).includes(i.name) && i.name !== input.name)
+    try {
+      const f = await bot.openFurnace(fb)
+      if (!f.fuelItem() && !fuel) { f.close(); return { started: false, why: 'no fuel' } }
+      if (!f.fuelItem()) await f.putFuel(fuel.type, null, 1)
+      await f.putInput(input.type, null, 1)
+      f.close()
+      await new Promise(r => setTimeout(r, 400))   // let the inventory settle after the furnace window (note 138)
+      lastFurnace = fb.position
+      return { started: true, input: input.name }
+    } catch (e) { return { started: false, why: String(e) } }
+  }
+  if (m.cmd === 'smelt_take') {   // take what the furnace made (note 138)
+    if (!lastFurnace) return { took: null }
+    try {
+      const f = await bot.openFurnace(bot.blockAt(lastFurnace))
+      const out = f.outputItem()
+      let name = null
+      if (out) { name = out.name; await f.takeOutput() }
+      f.close()
+      await new Promise(r => setTimeout(r, 400))
+      return { took: name }
+    } catch (e) { return { took: null, why: String(e) } }
   }
   if (m.cmd === 'eat') {   // eat something edible that is held in the inventory (note 137)
     const mcData = require('minecraft-data')(bot.version)
