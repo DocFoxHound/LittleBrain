@@ -207,6 +207,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 134. [What tools are for](notes/141-what-tools-are-for.md): mining rules by outcome (stone and coal need a pickaxe, iron a stone one) and a raw-iron chain planned from a wooden pickaxe, 10/10
 135. [Crafting gaps closed](notes/142-crafting-gaps-closed.md): every recipe found and right; the tree from raw materials 37/38; crafting and tools together, every goal from every kit 20/20
 136. [Finding raw materials](notes/143-finding-raw-materials.md): resources out of reach seen, walked to and mined (learned approach, innate search); all four scattered 20/20
+137. [Food and hunger](notes/144-food-and-hunger.md): hunger, pigs, a fight as a motor program, cooking, innate need-action links: hunting and eating learned, 33/35
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

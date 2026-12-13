@@ -141,7 +141,23 @@ FIND = [
     _find("all four scattered", ("cobblestone", "coal", "raw_iron", "oak_log"), ("oak_log", "stone", "coal_ore", "iron_ore"),
           each=5),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# food and hunger (note 144): eating, hunting a pig (standing still at first, then free), cooking
+SWORDS_HELD = [{"stone_sword": 1}, {"wooden_sword": 1}, {"iron_sword": 1}]
+def _food(name, goal, each=6, max_steps=30, **kw):
+    return dict(dict(name=name, kind="sandbox", goal="*tree", goals=(goal,), table="", furnace="", max_steps=max_steps,
+                     cap=300, each=each), **kw)
+FOOD = [
+    _food("hungry, food carried", "food_level", hungry=True, kits=[{"cooked_porkchop": 1}, {"porkchop": 1}], max_steps=10),
+    _food("a pig in reach, a sword", "porkchop", animals=[("pig", 1)], animal_ahead=True, kits=SWORDS_HELD,
+          max_steps=15),
+    _food("a pig anywhere, a sword", "porkchop", animals=[("pig", 1)], animal_dist=(4.0, 6.5), kits=SWORDS_HELD),
+    _food("cook pork", "cooked_porkchop", furnace="near", start={"porkchop": 1, "coal": 1}, max_steps=10, each=5),
+    _food("hungry, a pig anywhere", "food_level", hungry=True, animals=[("pig", 1)], animal_dist=(4.0, 6.5),
+          kits=SWORDS_HELD, furnace="near", start={"coal": 1}),
+    _food("hungry, two pigs walking about", "food_level", hungry=True, animals=[("pig", 2)], animal_dist=(3.0, 6.5),
+          still=False, kits=SWORDS_HELD, furnace="near", start={"coal": 1}, max_steps=40),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -222,6 +238,12 @@ def main():
         a.goal_names = list(GOALS)
         a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))
         a.goal_actions = {n[len("craft "):]: i for i, n in enumerate(g.action_names) if n.startswith("craft ")}
+        # innate links between a need and an action (note 144): hungry, eat; wanting meat, attack; wanting it
+        # cooked (or iron), smelt
+        for want, act_ in (("food_level", "eat"), ("porkchop", "attack"), ("cooked_porkchop", "smelt"),
+                           ("iron_ingot", "smelt")):
+            if act_ in g.action_names:
+                a.goal_actions[want] = g.action_names.index(act_)
     timer = None
     if os.environ.get("MC_TIMING") == "1":
         timer = Timer()

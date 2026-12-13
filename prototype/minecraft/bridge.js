@@ -32,6 +32,16 @@ bot.once('spawn', async () => {
   }
 })
 
+function animals () {   // animals within 16 blocks (note 144)
+  const out = []
+  for (const e of Object.values(bot.entities)) {
+    if (e === bot.entity || !e.position || !e.name || e.type === 'player' || e.name === 'item') continue
+    if (e.position.distanceTo(bot.entity.position) > 16) continue
+    out.push({ name: e.name, pos: [e.position.x, e.position.y, e.position.z], h: e.height || 1 })
+  }
+  return out
+}
+
 function inventory () {
   const inv = {}
   for (const it of bot.inventory.items()) inv[it.name] = (inv[it.name] || 0) + it.count
@@ -45,7 +55,7 @@ async function handle (m) {
     const p = bot.entity.position
     const out = { pos: [p.x, p.y, p.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, onGround: bot.entity.onGround,
       health: bot.health, food: bot.food, held: bot.heldItem ? bot.heldItem.name : null, inventory: inventory(),
-      changes }
+      changes, entities: animals() }
     changes = []
     return out
   }
@@ -135,6 +145,11 @@ async function handle (m) {
       return { crafted: true }
     } catch (e) { return { crafted: false, why: String(e) } }
   }
+  if (m.cmd === 'equip') {   // hold an item (note 144)
+    const it = bot.inventory.items().find(i => i.name === m.item)
+    if (it) await bot.equip(it, 'hand')
+    return { held: it ? it.name : null }
+  }
   if (m.cmd === 'attack') {  // hit the nearest animal within reach ahead (note 137)
     const yaw = bot.entity.yaw
     const fwd = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw))
@@ -187,7 +202,10 @@ async function handle (m) {
   }
   if (m.cmd === 'eat') {   // eat something edible that is held in the inventory (note 137)
     const mcData = require('minecraft-data')(bot.version)
-    const food = bot.inventory.items().find(i => mcData.foodsByName && mcData.foodsByName[i.name])
+    // the most filling food carried (note 144)
+    const foods = bot.inventory.items().filter(i => mcData.foodsByName && mcData.foodsByName[i.name])
+    foods.sort((a, b) => mcData.foodsByName[b.name].foodPoints - mcData.foodsByName[a.name].foodPoints)
+    const food = foods[0]
     if (!food) return { ate: null }
     try { await bot.equip(food, 'hand'); await bot.consume(); return { ate: food.name } } catch (e) { return { ate: null, why: String(e) } }
   }

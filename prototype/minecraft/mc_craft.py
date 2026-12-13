@@ -24,7 +24,8 @@ TREE = ("oak_planks", "stick", "crafting_table", "furnace", "torch", "chest",
         "stone_pickaxe", "stone_axe", "stone_shovel", "stone_sword",
         "iron_pickaxe", "iron_axe", "iron_shovel", "iron_sword")
 RAW = ("oak_log", "cobblestone", "coal", "raw_iron")
-ITEMS = RAW + ("iron_ingot",) + TREE
+FOODS = ("porkchop", "cooked_porkchop")
+ITEMS = RAW + ("iron_ingot",) + TREE + FOODS
 MOVES = ("forward", "turn left", "turn right", "jump forward", "look up", "look down")
 ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) + ("place table", "place furnace",
                                                                                  "smelt")
@@ -32,7 +33,9 @@ FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of
 GOALS = ("none",) + TREE + ("iron_ingot",)
 # what tools are for (note 141): resources around the bot, mined with the right tool
 FRONT_KINDS = ("oak_log", "stone", "coal_ore", "iron_ore")
-GOALS = GOALS + ("cobblestone", "coal", "raw_iron", "oak_log")
+GOALS = GOALS + ("cobblestone", "coal", "raw_iron", "oak_log") + FOODS + ("food_level",)
+SWORDS = ("iron_sword", "stone_sword", "wooden_sword")
+ANIMALS = ("pig",)
 PICKS = ("iron_pickaxe", "stone_pickaxe", "wooden_pickaxe")
 AXES = ("iron_axe", "stone_axe", "wooden_axe")
 SIDES = {"N": (0, -2), "E": (2, 0), "S": (0, 2), "W": (-2, 0)}
@@ -44,7 +47,8 @@ class CraftWorld(MinecraftWorld):
 
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near",
-                              around=None, kits=None, scatter=None, ahead=False), **lesson}
+                              around=None, kits=None, scatter=None, ahead=False, animals=None, animal_dist=(2.5, 3.0),
+                              animal_ahead=False, still=True, hungry=False), **lesson}
 
     def _cmd(self, cmd):
         """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
@@ -90,6 +94,18 @@ class CraftWorld(MinecraftWorld):
                 taken.append(p)
                 self._cmd(f"fill {p[0]} {GROUND_Y} {p[1]} {p[0]} {GROUND_Y + 2} {p[1]} minecraft:{kind}")
                 expect.update({(p[0], GROUND_Y + j, p[1]): kind for j in range(3)})
+        self._cmd("kill @e[type=!player,type=!item]")
+        for kind, n in (L.get("animals") or []):
+            # animals (note 144): standing still (`still`, for the first lessons) or free, at a distance; with
+            # `animal_ahead`, within 20 degrees of facing
+            for i in range(n):
+                ang = (math.radians(face + self.rng.uniform(-20, 20)) if L.get("animal_ahead")
+                       else self.rng.uniform(0, 2 * math.pi))
+                d = self.rng.uniform(*L.get("animal_dist", (2.5, 3.0)))
+                x, z = 0.5 - d * math.sin(ang), 0.5 + d * math.cos(ang)
+                x, z = max(-6.5, min(7.5, x)), max(-6.5, min(7.5, z))
+                nbt = "{NoAI:1b}" if L.get("still", True) else "{}"
+                self._cmd(f"summon minecraft:{kind} {x:.2f} {GROUND_Y} {z:.2f} {nbt}")
         # a table and a furnace standing nearby (on the diagonals, out of the way of what is around), carried, or absent
         for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 2)), ("furnace", L.get("furnace"), (-2, 2))):
             where = self.rng.choice(where.split("|")) if where else None
@@ -100,6 +116,16 @@ class CraftWorld(MinecraftWorld):
                 start[block] = start.get(block, 0) + 1
         for item, n in start.items():
             self._cmd(f"give {self.name} minecraft:{item} {int(n)}")
+        self._cmd(f"gamemode survival {self.name}")
+        self._cmd("difficulty easy")
+        self._cmd(f"effect clear {self.name}")
+        if L.get("hungry"):   # hungry (note 144): a strong hunger effect drains the food bar, then is taken away
+            self._cmd(f"effect give {self.name} minecraft:hunger 3 255 true")
+            self.server.sync()
+            time.sleep(2.5)
+            self._cmd(f"effect clear {self.name}")
+        else:
+            self._cmd(f"effect give {self.name} minecraft:saturation 1 20 true")
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
         self.server.sync()
@@ -114,6 +140,7 @@ class CraftWorld(MinecraftWorld):
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
         self.start_inv = dict(st["inventory"])
+        self.start_food = int(st.get("food", 20))
         return self._obs(st, first=True)
 
     def _settled(self, quiet=False):
@@ -149,6 +176,17 @@ class CraftWorld(MinecraftWorld):
                 count = None
         return inv
 
+    def _animal_ahead(self, st, kind, reach, half_angle):
+        fwd = (-math.sin(st["yaw"]), -math.cos(st["yaw"]))
+        for e in st.get("entities") or []:
+            if e["name"] != kind:
+                continue
+            dx, dz = e["pos"][0] - st["pos"][0], e["pos"][2] - st["pos"][2]
+            d = math.hypot(dx, dz)
+            if d <= reach and (dx * fwd[0] + dz * fwd[1]) / (d + 1e-9) >= math.cos(math.radians(half_angle)):
+                return True
+        return False
+
     def facts(self, st):
         """What is carried and what stands around: the plain facts the rules are learned from."""
         inv = self.server_inventory()
@@ -163,6 +201,14 @@ class CraftWorld(MinecraftWorld):
         if inv is None:
             inv = st["inventory"]
         f = {k: int(inv.get(k, 0)) for k in ITEMS}
+        f["food_level"] = int(st.get("food", 20))
+        f["food_carried"] = sum(f.get(k, 0) for k in FOODS)   # any food, as one need for eating (note 144)
+        f["hungry"] = int(f["food_level"] < 20)   # eating only works when not full: else "not cooked" took the blame
+        f["sword_tier"] = max([3 - i for i, k in enumerate(SWORDS) if inv.get(k, 0) > 0] or [0])
+        if self.lesson.get("animals"):   # an animal within reach ahead, and seen ahead (note 144)
+            for k in ANIMALS:
+                f["front_" + k] = int(self._animal_ahead(st, k, 3.5, 40.0))
+                f["seen_" + k] = int(self._animal_ahead(st, k, 12.0, 25.0))
         f["table_near"] = int(self._table_near(st["pos"]))
         f["furnace_near"] = int(self._table_near(st["pos"], block="furnace"))
         # the best pickaxe and axe held, as a tier (0 none, 1 wooden, 2 stone, 3 iron; note 141): "needs at least a
@@ -250,7 +296,31 @@ class CraftWorld(MinecraftWorld):
                     while time.time() < end and (self.server_inventory() or {}) == had:
                         time.sleep(0.05)
         elif a == "attack":
-            info["hit"] = self.bot.attack().get("hit")
+            # with the best sword held (part of the motor program, note 144)
+            sword = next((k for k in SWORDS if before["inventory"].get(k, 0) > 0), None)
+            if sword:
+                self.bot.call("equip", item=sword)
+            had = self.server_inventory() or {}
+            # a fight, as a motor program (note 144): hit the animal in front until it dies or is out of reach, as
+            # "mine" takes several swings (a pig needs 2-3 hits; single hits made the outcome look like chance)
+            info["hit"] = None
+            for _ in range(8):
+                hit = self.bot.attack().get("hit")
+                if not hit:
+                    break
+                info["hit"] = hit
+                time.sleep(0.6)   # the sword's cool-down
+                st_ = self.bot.state()
+                if not any(e["name"] == hit and math.hypot(e["pos"][0] - st_["pos"][0], e["pos"][2] - st_["pos"][2]) < 3.6
+                           for e in st_.get("entities") or []):
+                    break
+            if info["hit"]:
+                time.sleep(0.35)
+                self._cmd(f"execute at {self.name} run tp @e[type=item,distance=..10] {self.name}")
+                self.server.sync()
+                end = time.time() + 0.9   # a kill's drop can be picked up only after about half a second
+                while time.time() < end and (self.server_inventory() or {}) == had:
+                    time.sleep(0.05)
         elif a == "eat":
             info["ate"] = self.bot.eat().get("ate")
         t_settle = time.perf_counter()
@@ -261,7 +331,10 @@ class CraftWorld(MinecraftWorld):
         self.last = st
         self.steps += 1
         goal = self.lesson["goal"]
-        got = goal != "none" and st["inventory"].get(goal, 0) > self.start_inv.get(goal, 0)
+        if goal == "food_level":   # fed: the food bar rose (note 144)
+            got = int(st.get("food", 0)) > self.start_food
+        else:
+            got = goal != "none" and st["inventory"].get(goal, 0) > self.start_inv.get(goal, 0)
         reward, done = (1.0, True) if got else (0.0, False)
         timeout = self.steps >= self.lesson["max_steps"] and not done
         moved = math.hypot(st["pos"][0] - before["pos"][0], st["pos"][2] - before["pos"][2])
@@ -275,7 +348,8 @@ class CraftWorld(MinecraftWorld):
         """Smelting as a motor program (note 138): a furnace within reach, raw iron, and fuel (coal smelts 8, a plank
         or log 1); the server swaps the items (opening the furnace through Mineflayer upset its inventory)."""
         inv = st["inventory"]
-        if not self._table_near(st["pos"], block="furnace") or inv.get("raw_iron", 0) < 1:
+        what = next((k for k in ("porkchop", "raw_iron") if inv.get(k, 0) > 0), None)   # cooking first (note 144)
+        if not self._table_near(st["pos"], block="furnace") or what is None:
             return False
         if self.fuel_left <= 0:
             fuel = next((k for k in FUEL if inv.get(k, 0) > 0), None)
@@ -284,7 +358,7 @@ class CraftWorld(MinecraftWorld):
             self._cmd(f"clear {self.name} minecraft:{fuel} 1")
             self.fuel_left = FUEL[fuel]
         self.fuel_left -= 1
-        self._cmd(f"clear {self.name} minecraft:raw_iron 1")
-        self._cmd(f"give {self.name} minecraft:iron_ingot 1")
+        self._cmd(f"clear {self.name} minecraft:{what} 1")
+        self._cmd(f"give {self.name} minecraft:{'cooked_porkchop' if what == 'porkchop' else 'iron_ingot'} 1")
         self.server.sync()
         return True

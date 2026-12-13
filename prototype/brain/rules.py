@@ -153,6 +153,30 @@ class RuleModel:
             # what comes into reach or view depends on where things are, not on what is carried (note 143: a walk
             # that fell short, the distance unseen, was "explained" by a pickaxe that happened to differ)
             always = {k: v for k, v in always.items() if k.startswith(("front_", "seen_"))}
+        import os
+        if os.environ.get("RULE_NEEDS", "explain") == "necessary":
+            # a need is what the action (almost) never worked without (note 144): among the tries that had what it
+            # uses up, those lacking k brought the item about at most a tenth as often as those with it, seen in at
+            # least two tries; outcomes that need several tries (a pig takes 2-3 hits) do not make junk needs, and
+            # what was merely always around (never tried without) is not taken as needed
+            # one at a time, each tested among the tries that met the needs chosen so far (comparing over all tries
+            # took a failure for another reason, e.g. the wrong block in front, as evidence)
+            for _ in range(6):
+                base = [(b, c.get(item, 0) > 0) for b, c in tries if all(b.get(k, 0) >= v for k, v in need.items())]
+                best = None
+                for k, lv in sorted(always.items()):
+                    if k in need:
+                        continue
+                    with_ = [hit for b, hit in base if b.get(k, 0) >= lv]
+                    without = [hit for b, hit in base if b.get(k, 0) < lv]
+                    if len(without) >= 2 and with_ and np.mean(with_) > 0 and np.mean(without) <= 0.1 * np.mean(with_):
+                        score = (np.mean(without), -len(without), not k.endswith("_tier"))
+                        if best is None or score < best[0]:
+                            best = (score, k, lv)
+                if best is None:
+                    break
+                need[best[1]] = best[2]
+            return need
         for _ in range(6):
             # the tries the needs so far would allow but that did not bring the item about
             open_ = [b for b in misses if all(b.get(k, 0) >= v for k, v in need.items())]
@@ -160,7 +184,8 @@ class RuleModel:
                 break
             # the need that explains the most failures; on a tie, the more general one, a tier ("any pickaxe") over a
             # particular tool (note 143: "a wooden pickaxe" had been picked, and a stone one in hand was not enough)
-            best = max(always, key=lambda k: (sum(b.get(k, 0) < always[k] for b in open_), k.endswith("_tier")))
+            best = max(always, key=lambda k: (sum(b.get(k, 0) < always[k] for b in open_),
+                                              k.endswith(("_tier", "_carried"))))   # any food carried, too (note 144)
             if sum(b.get(best, 0) < always[best] for b in open_) == 0:
                 break
             need[best] = always.pop(best)
