@@ -191,8 +191,15 @@ NAV = [
     _nav("around a wall", "cobblestone", terrain="wall", kits=[{"stone_pickaxe": 1}], max_steps=40),
     _nav("around a wall, again", "cobblestone", terrain="wall", kits=[{"stone_pickaxe": 1}], max_steps=40),
 ]
+# bridging (note 148): a trench three wide, junk blocks in hand: crouch to the edge, place against the block underfoot
+BRIDGE = [
+    _terrain("a wide trench, junk blocks in hand", "wide_trench", each=8, max_steps=30),
+    _terrain("a step, a trench or a wide trench", "step|trench|wide_trench", each=9, max_steps=30),
+]
+for _L in BRIDGE:
+    _L["kits"] = [{"stone_pickaxe": 1, "dirt": 6}]
 _SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "climb": CLIMB,
-         "nav": NAV, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+         "nav": NAV, "bridge": BRIDGE, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]

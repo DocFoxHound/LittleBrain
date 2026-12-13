@@ -162,6 +162,20 @@ async function handle (m) {
     await bot.look(bot.entity.yaw, 0, true)
     return { up: Math.floor(bot.entity.position.y + 0.01) > y0 }
   }
+  if (m.cmd === 'place_against') {   // a block against a face of another (bridging over a drop; note 148)
+    const it = bot.inventory.items().find(i => i.name === m.item)
+    if (!it) return { placed: false, why: 'none held' }
+    const ref = bot.blockAt(new Vec3(m.ref[0], m.ref[1], m.ref[2]))
+    if (!ref || ref.name === 'air') return { placed: false, why: 'nothing to place against' }
+    try {
+      await bot.equip(it, 'hand')
+      bot.setControlState('sneak', true)
+      await bot.placeBlock(ref, new Vec3(m.face[0], m.face[1], m.face[2]))
+      bot.setControlState('sneak', false)
+      await new Promise(r => setTimeout(r, 200))
+      return { placed: true }
+    } catch (e) { bot.setControlState('sneak', false); return { placed: false, why: String(e) } }
+  }
   if (m.cmd === 'equip') {   // hold an item (note 144)
     const it = bot.inventory.items().find(i => i.name === m.item)
     if (it) await bot.equip(it, 'hand')

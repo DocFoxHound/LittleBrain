@@ -211,6 +211,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 138. [Terrain skills](notes/145-terrain-skills.md): ground senses, sneak, a running jump, frustration: steps and pits 6/6, trenches 4/6 learned; walls 0/6 (need a memory of where things are)
 139. [Climbing with blocks](notes/146-climbing-with-blocks.md): place a block and jump onto it, pillar up: up one 6/6, up two 8/8 (flat and at a ledge)
 140. [Navigation and finer movement](notes/147-navigation-and-finer-movement.md): a memory of places, a sense of route, strafing: round a wall 6/6, turned away 7-8/8; junk blocks for building
+141. [Bridging](notes/148-bridging.md): crouch to the edge and place against the block underfoot: works as a motor program; not yet discovered by the brain (falls in first)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

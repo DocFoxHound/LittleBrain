@@ -128,6 +128,11 @@ class CraftWorld(MinecraftWorld):
                 self._cmd(f"fill {x1} {GROUND_Y} {z1} {x2} {GROUND_Y + 1} {z2} minecraft:oak_planks")
             elif kind == "trench":
                 self._cmd(f"fill {x1} {GROUND_Y - 3} {z1} {x2} {GROUND_Y - 1} {z2} minecraft:air")
+            elif kind == "wide_trench":   # three wide: too far to jump; to be bridged (note 148)
+                for d_ in (2, 3, 4):
+                    ax, az = at(d_)
+                    self._cmd(f"fill {ax - px * 7} {GROUND_Y - 3} {az - pz * 7} {ax + px * 7} {GROUND_Y - 1} {az + pz * 7} "
+                              f"minecraft:air")
             elif kind == "ledge":   # two high, all across the room: to be climbed (note 146)
                 self._cmd(f"fill {cx - px * 7} {GROUND_Y} {cz - pz * 7} {cx + px * 7} {GROUND_Y + 1} {cz + pz * 7} "
                           f"minecraft:oak_planks")
@@ -431,6 +436,24 @@ class CraftWorld(MinecraftWorld):
             z = int(math.floor(before["pos"][2] - 1.0 * math.cos(yaw)))
             y = int(math.floor(before["pos"][1] + 0.01))
             info["placed"] = False
+            if item and self.ground_ahead(before).get("drop_ahead"):
+                # bridging (note 148, the owner's point): no floor ahead: crouch-walk to the very edge (staying on the
+                # block underfoot), where the side of that block is in view and reach, and place a block against it
+                # to make the floor ahead
+                bx, bz = int(math.floor(before["pos"][0])), int(math.floor(before["pos"][2]))
+                fx_, fz_ = x - bx, z - bz
+                if abs(fx_) + abs(fz_) == 1:
+                    for _ in range(6):
+                        p_ = self.bot.state()["pos"]
+                        ahead_ = (p_[0] + 0.45 * fx_, p_[2] + 0.45 * fz_)
+                        if int(math.floor(ahead_[0])) != bx or int(math.floor(ahead_[1])) != bz:
+                            break
+                        self.bot.act(ms=120, forward=True, sneak=True)
+                    r_ = self.bot.call("place_against", ref=[bx, y - 1, bz], face=[fx_, 0, fz_], item=item)
+                    info["placed"] = bool(r_.get("placed"))
+                    if info["placed"]:
+                        self.world.apply([[x, y - 1, z, item]])
+                item = None   # (done: not the ordinary placing below)
             for _ in range(3):
                 # the body must be clear of the cell (the server refused a block where the bot's 0.6-wide body
                 # reached into it, after a step forward): ease back a little first, part of the motor program
