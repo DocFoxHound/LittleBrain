@@ -168,7 +168,18 @@ TERRAIN = [
     _terrain("a wall in the way (around it)", "wall", max_steps=35),
     _terrain("any of them", "step|pit|trench|wall", each=12, max_steps=35),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# climbing (note 146): goal elevation (stand `climb` blocks up); blocks in hand to build a step
+def _climb(name, kind, climb, kits, each=6, max_steps=20):
+    return dict(name=name, kind="sandbox", goal="*tree", goals=("elevation",), terrain=kind, climb=climb, kits=kits,
+                table="", furnace="", max_steps=max_steps, cap=300, each=each)
+CLIMB = [
+    _climb("a step: up one", "step", 1, [{"stone_pickaxe": 1}]),
+    _climb("flat ground, blocks in hand: up one", "flat", 1, [{"cobblestone": 4}]),
+    _climb("flat ground, blocks in hand: up two", "flat", 2, [{"cobblestone": 4}], each=8),
+    dict(_climb("at a two-high ledge, blocks in hand: up two", "ledge", 2, [{"cobblestone": 4}], each=8), at_ledge=True),
+    _climb("a two-high ledge, blocks in hand: up two", "ledge", 2, [{"cobblestone": 4}], each=8, max_steps=25),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "climb": CLIMB, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -226,6 +237,8 @@ def main():
             os.environ["RULE_APPROACH_ACTION"] = str(_A.index("forward"))
             os.environ["RULE_MOVE_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("forward", "jump forward", "sneak forward",
                                                                                    "step back") if n in _A)
+            os.environ["RULE_BUILD_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("place block", "mine") if n in _A)
+            os.environ["RULE_MOVE_ACTIONS"] += "," + ",".join(str(_A.index(n)) for n in ("pillar up",) if n in _A)
     else:
         from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server
@@ -253,7 +266,7 @@ def main():
         # innate links between a need and an action (note 144): hungry, eat; wanting meat, attack; wanting it
         # cooked (or iron), smelt
         for want, act_ in (("food_level", "eat"), ("porkchop", "attack"), ("cooked_porkchop", "smelt"),
-                           ("iron_ingot", "smelt")):
+                           ("iron_ingot", "smelt"), ("elevation", "jump forward")):   # wanting up: jump (note 146)
             if act_ in g.action_names:
                 a.goal_actions[want] = g.action_names.index(act_)
     timer = None

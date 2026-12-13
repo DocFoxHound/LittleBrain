@@ -732,7 +732,7 @@ class BrainAgent:
         if self.rules is not None and isinstance(obs.body.get("state"), dict):
             # the plan's next step, or, with no plan, a pull toward actions little tried (note 138)
             self.rule_facts = dict(obs.body["state"])
-            plan = self.rules.plan(self.rule_facts, obs.body.get("goal"))
+            plan = self.rules.plan(self.rule_facts, obs.body.get("goal"), amount=obs.body.get("goal_amount"))
             self.rule_plan = plan
             bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty(self.rule_facts)[:self.n]
             variety = float(os.environ.get("RULE_VARIETY", "0"))

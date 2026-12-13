@@ -13,7 +13,7 @@ reasoning over it.
 from collections import Counter
 
 # facts about where things are (note 145): what is in reach or seen, and the ground ahead
-SPATIAL = ("front_", "seen_", "way_clear", "step_ahead", "wall_ahead", "drop_ahead")
+SPATIAL = ("front_", "seen_", "way_clear", "step_ahead", "wall_ahead", "drop_ahead", "elevation")   # (height too, note 146)
 
 import numpy as np
 
@@ -209,12 +209,14 @@ class RuleModel:
         return out
 
     # ------------------------------------------------------------------ planning
-    def plan(self, facts, goal, limit=60):
-        """Actions that get one more of `goal` than there is now, by working backward from it; None if no plan."""
+    def plan(self, facts, goal, limit=60, amount=None):
+        """Actions that get one more of `goal` than there is now (or `amount` in all: a height to climb to, note 146),
+        by working backward from it; None if no plan."""
         if goal is None or goal == "none":
             return None
         facts = {k: int(v) for k, v in facts.items()}
-        out = self._achieve(facts, goal, facts.get(goal, 0) + 1, (), [limit])
+        target = max(int(amount), facts.get(goal, 0) + 1) if amount is not None else facts.get(goal, 0) + 1
+        out = self._achieve(facts, goal, target, (), [limit])
         return None if out is None else out[0]
 
     def _outcomes(self):
@@ -259,7 +261,9 @@ class RuleModel:
             moves = {int(x) for x in os.environ.get("RULE_MOVE_ACTIONS", "").split(",") if x}
             if moves:   # only moving brings a thing into reach or view (crafts "had", from misread senses); for the
                 # ground ahead, turning too (facing a clear way)
-                options = [a_ for a_ in options if a_ in moves or (a_ in scan and not item.startswith(("front_", "seen_")))]
+                build = {int(x) for x in os.environ.get("RULE_BUILD_ACTIONS", "").split(",") if x}
+                ground = not item.startswith(("front_", "seen_"))   # the ground ahead: turning, building, digging too
+                options = [a_ for a_ in options if a_ in moves or (ground and (a_ in scan or a_ in build))]
         approach = os.environ.get("RULE_APPROACH_ACTION")
         if (approach is not None and item.startswith("front_") and not options
                 and os.environ.get("RULE_APPROACH") == "1"):
@@ -285,7 +289,10 @@ class RuleModel:
             miss = sum(max(0, v - facts.get(k, 0)) for k, v in (needs(a) or {}).items())
             if not oc:
                 return miss
-            tr = self._tries(a)
+            # reliability among the tries that met its needs (note 146: over all tries, placing a block looked
+            # unreliable from the times it was tried with no block in hand, and a chance "step back" won)
+            nd = needs(a) or {}
+            tr = [(b, c) for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
             ok = sum(c.get(item, 0) > 0 for _, c in tr)
             return miss + 2.0 * (1.0 - ok / max(1, len(tr)))
         options.sort(key=cost)

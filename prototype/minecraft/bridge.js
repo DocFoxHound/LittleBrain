@@ -145,6 +145,23 @@ async function handle (m) {
       return { crafted: true }
     } catch (e) { return { crafted: false, why: String(e) } }
   }
+  if (m.cmd === 'pillar') {   // jump and place a block under yourself: one block up (note 146)
+    const it = bot.inventory.items().find(i => i.name === m.item)
+    if (!it) return { up: false, why: 'no block' }
+    await bot.equip(it, 'hand')
+    const y0 = Math.floor(bot.entity.position.y + 0.01)
+    const below = bot.blockAt(bot.entity.position.offset(0, -1, 0).floored())
+    if (!below || below.name === 'air') return { up: false, why: 'nothing underfoot' }
+    await bot.look(bot.entity.yaw, -Math.PI / 2, true)
+    bot.setControlState('jump', true)
+    const until = Date.now() + 800
+    while (bot.entity.position.y < y0 + 1.05 && Date.now() < until) await new Promise(r => setTimeout(r, 20))
+    bot.setControlState('jump', false)
+    try { await bot.placeBlock(below, new Vec3(0, 1, 0)) } catch (e) { await bot.look(bot.entity.yaw, 0, true); return { up: false, why: String(e) } }
+    await new Promise(r => setTimeout(r, 350))
+    await bot.look(bot.entity.yaw, 0, true)
+    return { up: Math.floor(bot.entity.position.y + 0.01) > y0 }
+  }
   if (m.cmd === 'equip') {   // hold an item (note 144)
     const it = bot.inventory.items().find(i => i.name === m.item)
     if (it) await bot.equip(it, 'hand')

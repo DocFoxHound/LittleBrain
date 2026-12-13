@@ -30,11 +30,14 @@ MOVES = ("forward", "turn left", "turn right", "jump forward", "look up", "look 
 ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) + ("place table", "place furnace",
                                                                                  "smelt")
 ACTIONS = ACTIONS + ("sneak forward", "step back")   # terrain (note 145), added at the end so rules keep their numbers
+ACTIONS = ACTIONS + ("place block",)                 # climbing (note 146): a block from the inventory, in front, at the feet
+ACTIONS = ACTIONS + ("pillar up",)                   # jump and place a block under yourself (note 146)
+BUILD = ("cobblestone", "oak_planks")
 FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of fuel
 GOALS = ("none",) + TREE + ("iron_ingot",)
 # what tools are for (note 141): resources around the bot, mined with the right tool
 FRONT_KINDS = ("oak_log", "stone", "coal_ore", "iron_ore")
-GOALS = GOALS + ("cobblestone", "coal", "raw_iron", "oak_log") + FOODS + ("food_level",)
+GOALS = GOALS + ("cobblestone", "coal", "raw_iron", "oak_log") + FOODS + ("food_level",) + ("elevation",)
 SWORDS = ("iron_sword", "stone_sword", "wooden_sword")
 ANIMALS = ("pig",)
 PICKS = ("iron_pickaxe", "stone_pickaxe", "wooden_pickaxe")
@@ -109,8 +112,9 @@ class CraftWorld(MinecraftWorld):
             px, pz = -fz, fx   # across the way
             at = lambda d: (0 + fx * d, 0 + fz * d)
             sx, sz = at(7)   # out of reach until the obstacle is crossed
-            self._cmd(f"fill {sx} {GROUND_Y} {sz} {sx} {GROUND_Y + 2} {sz} minecraft:stone")
-            expect.update({(sx, GROUND_Y + j, sz): "stone" for j in range(3)})
+            if kind not in ("ledge", "flat"):
+                self._cmd(f"fill {sx} {GROUND_Y} {sz} {sx} {GROUND_Y + 2} {sz} minecraft:stone")
+                expect.update({(sx, GROUND_Y + j, sz): "stone" for j in range(3)})
             cx, cz = at(3)
             w = 7 if kind in ("step", "trench") else 1
             x1, z1, x2, z2 = cx - px * w, cz - pz * w, cx + px * w, cz + pz * w
@@ -120,6 +124,11 @@ class CraftWorld(MinecraftWorld):
                 self._cmd(f"fill {x1} {GROUND_Y} {z1} {x2} {GROUND_Y + 1} {z2} minecraft:oak_planks")
             elif kind == "trench":
                 self._cmd(f"fill {x1} {GROUND_Y - 3} {z1} {x2} {GROUND_Y - 1} {z2} minecraft:air")
+            elif kind == "ledge":   # two high, all across the room: to be climbed (note 146)
+                self._cmd(f"fill {cx - px * 7} {GROUND_Y} {cz - pz * 7} {cx + px * 7} {GROUND_Y + 1} {cz + pz * 7} "
+                          f"minecraft:oak_planks")
+            elif kind == "flat":
+                pass
             elif kind == "pit":
                 self._cmd(f"fill -1 {GROUND_Y - 1} -1 1 {GROUND_Y - 1} 1 minecraft:air")
                 self.spawn_y = GROUND_Y - 1
@@ -156,8 +165,10 @@ class CraftWorld(MinecraftWorld):
             self._cmd(f"effect give {self.name} minecraft:saturation 1 20 true")
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
-        if L.get("terrain"):   # placed after the terrain is built (a pit: inside it)
-            self._cmd(f"tp {self.name} 0.5 {self.spawn_y} 0.5 {face:.1f} 0")
+        if L.get("terrain"):   # placed after the terrain is built (a pit: inside it; `at_ledge`: at its face)
+            sx_ = 0.5 + (round(-math.sin(math.radians(face))) * 1.7 if L.get("at_ledge") else 0)
+            sz_ = 0.5 + (round(math.cos(math.radians(face))) * 1.7 if L.get("at_ledge") else 0)
+            self._cmd(f"tp {self.name} {sx_:.2f} {self.spawn_y} {sz_:.2f} {face:.1f} 0")
         self.server.sync()
         st = self._settled(quiet=True)   # the room's changes all arrived before its snapshot (note 140)
         for _ in range(15):
@@ -263,6 +274,7 @@ class CraftWorld(MinecraftWorld):
                 f["front_" + k] = int(ahead is not None and ahead[1] == k)
         if self.lesson.get("terrain"):
             f.update(self.ground_ahead(st))
+            f["elevation"] = max(0, int(math.floor(st["pos"][1] + 0.01)) - GROUND_Y)   # blocks above the ground (note 146)
         if self.lesson.get("scatter") or self.lesson.get("terrain"):
             # what is seen straight ahead, up to 12 blocks (note 143): a clean stand-in for recognising it by sight
             for k in FRONT_KINDS:
@@ -272,6 +284,7 @@ class CraftWorld(MinecraftWorld):
     def _obs(self, st, first=False, motion=None):
         f = self.facts(st)
         body = {"goal": self.lesson["goal"], "state": f,
+                "goal_amount": (int(self.lesson.get("climb", 1)) if self.lesson["goal"] == "elevation" else None),
                 "holding": np.array([float(f[k] > 0) for k in ITEMS], np.float32),
                 "amounts": np.array([float(f[k]) for k in ITEMS], np.float32)}
         if first:
@@ -292,6 +305,38 @@ class CraftWorld(MinecraftWorld):
                 self.bot.act(ms=450, forward=True, sneak=True)
         elif a == "step back":
             self.bot.act(ms=300, back=True)
+        elif a == "pillar up":
+            item = next((k for k in BUILD if before["inventory"].get(k, 0) > 0), None)
+            info["pillared"] = False
+            for _ in range(2 if item else 0):   # (the first try of an episode tended to fail: once more)
+                if self.bot.call("pillar", item=item).get("up"):
+                    info["pillared"] = True
+                    break
+                time.sleep(0.2)
+            if info["pillared"]:
+                p_ = before["pos"]
+                self.world.apply([[int(math.floor(p_[0])), int(math.floor(p_[1] + 0.01)), int(math.floor(p_[2])), item]])
+        elif a == "place block":
+            # a block from the inventory on the ground (or block) one ahead, at the feet, if that cell is free (note 146)
+            item = next((k for k in BUILD if before["inventory"].get(k, 0) > 0), None)
+            yaw = before["yaw"]
+            x = int(math.floor(before["pos"][0] - 1.0 * math.sin(yaw)))
+            z = int(math.floor(before["pos"][2] - 1.0 * math.cos(yaw)))
+            y = int(math.floor(before["pos"][1] + 0.01))
+            info["placed"] = False
+            for _ in range(3):
+                # the body must be clear of the cell (the server refused a block where the bot's 0.6-wide body
+                # reached into it, after a step forward): ease back a little first, part of the motor program
+                p_ = self.bot.state()["pos"]
+                gap = max(x - (p_[0] + 0.3), (p_[0] - 0.3) - (x + 1), z - (p_[2] + 0.3), (p_[2] - 0.3) - (z + 1))
+                if gap >= 0.02:
+                    break
+                self.bot.act(ms=90, back=True)
+                time.sleep(0.15)
+            if item and self.world.name_at(x, y, z) in ("air", None) and self.world.name_at(x, y - 1, z) not in ("air", None):
+                if self.bot.place_table((x, y - 1, z), item=item).get("placed", False):
+                    info["placed"] = True
+                    self.world.apply([[x, y, z, item]])
         elif a == "jump forward":   # a running jump (note 145): clears a step up, or a one-wide trench
             self.bot.act(ms=400, forward=True, jump=True, sprint=True)
         elif a in ("turn left", "turn right"):
@@ -384,6 +429,8 @@ class CraftWorld(MinecraftWorld):
         goal = self.lesson["goal"]
         if goal == "food_level":   # fed: the food bar rose (note 144)
             got = int(st.get("food", 0)) > self.start_food
+        elif goal == "elevation":   # climbed: standing `climb` blocks above the ground (note 146)
+            got = int(math.floor(st["pos"][1] + 0.01)) - GROUND_Y >= int(self.lesson.get("climb", 1))
         else:
             got = goal != "none" and st["inventory"].get(goal, 0) > self.start_inv.get(goal, 0)
         reward, done = (1.0, True) if got else (0.0, False)
