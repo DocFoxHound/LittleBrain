@@ -144,7 +144,10 @@ class RuleModel:
         hits = [b for b, c in tries if c.get(item, 0) > 0]
         misses = [b for b, c in tries if c.get(item, 0) <= 0]
         keys = set().union(*hits) if hits else set()
-        always = {k: min(b.get(k, 0) for b in hits) for k in keys}
+        # what (nearly) always was there: the level 90% of the tries that brought the item about had, so one odd
+        # observation does not wipe out a real need (note 142: one log recorded with nothing in front made "a log in
+        # front" lose to a junk need)
+        always = {k: sorted(b.get(k, 0) for b in hits)[int(0.1 * len(hits))] for k in keys}
         always = {k: v for k, v in always.items() if v > 0 and k not in need}
         for _ in range(6):
             # the tries the needs so far would allow but that did not bring the item about
@@ -223,6 +226,9 @@ class RuleModel:
                     break
                 for _ in range(4):   # meeting one need can use up another: check all again
                     missing = [(k, v) for k, v in needs(a).items() if f.get(k, 0) < v]
+                    # what must be in front is found last, just before the action (note 142: searching first, then
+                    # making a tool elsewhere, turned the bot away and back for a whole episode)
+                    missing.sort(key=lambda kv: kv[0].startswith("front_"))
                     if not missing:
                         break
                     for k, v in missing:

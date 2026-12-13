@@ -118,7 +118,17 @@ TOOLS = [
     _tool("raw iron from a wooden pickaxe and sticks", "raw_iron", AROUND,
           [{"wooden_pickaxe": 1, "stick": 2}], each=10, max_steps=40),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# closing the crafting gaps (note 142): every recipe with plenty of its ingredients at hand (where an undiscovered
+# craft is quickly tried), then the tree from raw materials, then the mixed tools lesson (a pickaxe to be made)
+PLENTY = {"oak_planks": 12, "stick": 8, "cobblestone": 6, "iron_ingot": 6, "coal": 2, "raw_iron": 2}
+GAPS = [
+    dict(name="every recipe, ingredients at hand", kind="sandbox", goal="*tree", start=PLENTY, table="near",
+         furnace="near", max_steps=12, cap=300, each=2),
+    dict(name="the crafting tree from raw materials", kind="sandbox", goal="*tree", start=PILE, table="near|held",
+         furnace="near|held", max_steps=30, cap=300, each=2),
+    dict(TOOLS[5], name="everything around, mixed kits (again)"),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -195,6 +205,7 @@ def main():
         a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
         a.goal_names = list(GOALS)
         a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))
+        a.goal_actions = {n[len("craft "):]: i for i, n in enumerate(g.action_names) if n.startswith("craft ")}
     timer = None
     if os.environ.get("MC_TIMING") == "1":
         timer = Timer()

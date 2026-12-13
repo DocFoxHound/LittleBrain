@@ -67,17 +67,20 @@ class CraftWorld(MinecraftWorld):
         if L.get("kits"):   # one of the tool kits (note 141)
             for k, n in L["kits"][int(self.rng.integers(len(L["kits"])))].items():
                 start[k] = start.get(k, 0) + n
+        expect = {}   # blocks placed now, which the bot's snapshot of the room must show (note 142)
         if L.get("around"):
             # a column of 3 blocks of each kind, 2 blocks away in the four directions, kinds shuffled each episode
             kinds = list(L["around"])
             self.rng.shuffle(kinds)
             for (dx, dz), kind in zip(SIDES.values(), kinds):
                 self._cmd(f"fill {dx} {GROUND_Y} {dz} {dx} {GROUND_Y + 2} {dz} minecraft:{kind}")
+                expect.update({(dx, GROUND_Y + j, dz): kind for j in range(3)})
         # a table and a furnace standing nearby (on the diagonals, out of the way of what is around), carried, or absent
         for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 2)), ("furnace", L.get("furnace"), (-2, 2))):
             where = self.rng.choice(where.split("|")) if where else None
             if where == "near":
                 self._cmd(f"setblock {dx} {GROUND_Y} {dz} minecraft:{block}")
+                expect[(dx, GROUND_Y, dz)] = block
             elif where == "held":
                 start[block] = start.get(block, 0) + 1
         for item, n in start.items():
@@ -86,7 +89,13 @@ class CraftWorld(MinecraftWorld):
         self.steps = 0
         self.server.sync()
         st = self._settled(quiet=True)   # the room's changes all arrived before its snapshot (note 140)
-        self.world = World(self.bot.grid(r=12, down=3, up=10))
+        for _ in range(15):
+            # until the snapshot shows what was just placed: a stale one (the last episode's layout) made "in front"
+            # say a log while "mine" dug coal (note 142)
+            self.world = World(self.bot.grid(r=12, down=3, up=10))
+            if all(self.world.name_at(*p) == k for p, k in expect.items()):
+                break
+            time.sleep(0.1)
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
         self.start_inv = dict(st["inventory"])

@@ -95,7 +95,13 @@ async function handle (m) {
       const it = bot.inventory.items().find(i => i.name === m.tool)
       if (it) await bot.equip(it, 'hand')
     } else if (bot.heldItem) await bot.unequip('hand')
-    try { await bot.dig(b, true); return { dug: b.name, pos: [b.position.x, b.position.y, b.position.z] } } catch (e) { return { dug: null, error_: String(e) } }
+    const yaw = bot.entity.yaw; const pitch = bot.entity.pitch
+    try {
+      await bot.dig(b, true)
+      // look back where it was facing: digging turns the head to the block, and the bot's facing drifted (note 142)
+      await bot.look(yaw, pitch, true)
+      return { dug: b.name, pos: [b.position.x, b.position.y, b.position.z] }
+    } catch (e) { await bot.look(yaw, pitch, true); return { dug: null, error_: String(e) } }
   }
   if (m.cmd === 'craft') {  // once more after a moment if it failed: the bot's view may not have caught up (note 135)
     const r = await craftOnce(m)

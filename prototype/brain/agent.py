@@ -739,6 +739,11 @@ class BrainAgent:
                     if a_ < self.n and self.rules.applicable(self.rule_facts, a_):
                         new = {k for k, d in self.rules.effect(a_).items() if d > 0 and k not in have}
                         bonus[a_] += variety * len(new)
+            goal_act = (getattr(self, "goal_actions", None) or {}).get(obs.body.get("goal"))
+            if not plan and goal_act is not None and goal_act < self.n:
+                # no plan for the goal: try the action that makes that very thing (note 142; an untried recipe is
+                # then found where its ingredients are at hand)
+                bonus[goal_act] += float(os.environ.get("RULE_GOAL_TRY", "0"))
             if plan:
                 bonus = bonus * 0.0
                 bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))
