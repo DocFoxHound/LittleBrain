@@ -6,6 +6,7 @@ craft action per item of the tree, placing a table or a furnace, smelting. The b
 (obs.body["state"]: item counts, and "table_near" / "furnace_near" as 0 or 1), from which it learns rules.
 """
 import math
+import os
 import re
 import sys
 import time
@@ -25,14 +26,16 @@ TREE = ("oak_planks", "stick", "crafting_table", "furnace", "torch", "chest",
         "iron_pickaxe", "iron_axe", "iron_shovel", "iron_sword")
 RAW = ("oak_log", "cobblestone", "coal", "raw_iron")
 FOODS = ("porkchop", "cooked_porkchop")
-ITEMS = RAW + ("iron_ingot",) + TREE + FOODS
+ITEMS = RAW + ("iron_ingot",) + TREE + FOODS + ("dirt",)
 MOVES = ("forward", "turn left", "turn right", "jump forward", "look up", "look down")
 ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) + ("place table", "place furnace",
                                                                                  "smelt")
 ACTIONS = ACTIONS + ("sneak forward", "step back")   # terrain (note 145), added at the end so rules keep their numbers
 ACTIONS = ACTIONS + ("place block",)                 # climbing (note 146): a block from the inventory, in front, at the feet
 ACTIONS = ACTIONS + ("pillar up",)                   # jump and place a block under yourself (note 146)
-BUILD = ("cobblestone", "oak_planks")
+ACTIONS = ACTIONS + ("strafe left", "strafe right", "turn left a little", "turn right a little", "sprint forward")
+                                                     # finer movement (note 148)
+BUILD = ("dirt", "cobblestone")   # only junk blocks to build with, never planks or anything worth keeping (owner, note 147)
 FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of fuel
 GOALS = ("none",) + TREE + ("iron_ingot",)
 # what tools are for (note 141): resources around the bot, mined with the right tool
@@ -52,7 +55,8 @@ class CraftWorld(MinecraftWorld):
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near",
                               around=None, kits=None, scatter=None, ahead=False, animals=None, animal_dist=(2.5, 3.0),
-                              animal_ahead=False, still=True, hungry=False, terrain=None), **lesson}
+                              animal_ahead=False, still=True, hungry=False, terrain=None, memory=False,
+                              turn_away=False), **lesson}
 
     def _cmd(self, cmd):
         """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
@@ -180,6 +184,13 @@ class CraftWorld(MinecraftWorld):
             time.sleep(0.1)
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
+        self.memory = {}
+        if L.get("memory"):
+            self.remember(st)   # what is seen at the start is remembered
+            if L.get("turn_away"):   # then the bot is turned away (note 147)
+                self._cmd(f"tp {self.name} ~ ~ ~ {face + 180:.1f} 0")
+                self.server.sync()
+                st = self._settled()
         self.start_inv = dict(st["inventory"])
         self.start_food = int(st.get("food", 20))
         return self._obs(st, first=True)
@@ -216,6 +227,92 @@ class CraftWorld(MinecraftWorld):
                 inv[m.group(2)] = inv.get(m.group(2), 0) + (count if count is not None else 1)
                 count = None
         return inv
+
+    MEMORY_KINDS = ("oak_log", "stone", "coal_ore", "iron_ore", "furnace", "crafting_table")
+
+    def remember(self, st):
+        """A memory of places (note 147): where each kind of thing was last seen this episode (a stand-in, kept by the
+        world), and where that is now relative to facing: `mem_<kind>_left` / `_right` / `_behind` (ahead is seen);
+        the furnace and table are seen like the resources. Also `seen_furnace`, `seen_crafting_table`."""
+        mem = getattr(self, "memory", None)
+        if mem is None:
+            mem = self.memory = {}
+        f = {}
+        for k in self.MEMORY_KINDS:
+            hit = self._ahead(st, (k,), reach=12.0, half_angle=25.0)
+            if hit is not None:
+                mem[k] = hit[0]
+            if k in ("furnace", "crafting_table"):
+                f["seen_" + k] = int(hit is not None)
+        for e in st.get("entities") or []:   # an animal seen ahead is remembered too
+            if e["name"] in ANIMALS and self._animal_ahead(st, e["name"], 12.0, 25.0):
+                mem[e["name"]] = tuple(int(math.floor(v)) for v in e["pos"])
+        yaw = st["yaw"]
+        fx, fz = -math.sin(yaw), -math.cos(yaw)
+        if os.environ.get("MC_ROUTES") == "1":
+            f.update(self.routes(st, mem, fx, fz))
+        for k in self.MEMORY_KINDS + ANIMALS:
+            for side in ("left", "right", "behind"):
+                f[f"mem_{k}_{side}"] = 0
+            if k not in mem:
+                continue
+            dx, dz = mem[k][0] + 0.5 - st["pos"][0], mem[k][2] + 0.5 - st["pos"][2]
+            ang = math.degrees(math.atan2(fx * dz - fz * dx, fx * dx + fz * dz))   # + to the right
+            if abs(ang) > 135:
+                f[f"mem_{k}_behind"] = 1
+            elif ang > 25:
+                f[f"mem_{k}_right"] = 1
+            elif ang < -25:
+                f[f"mem_{k}_left"] = 1
+        return f
+
+    def routes(self, st, mem, fx, fz):
+        """A sense of route (note 148): for each remembered thing, which way the first stretch of the shortest walkable
+        path to it goes, relative to facing (`path_<kind>_ahead` / `_left` / `_right` / `_behind`): the hippocampus
+        planning a route through a known place; a stand-in, worked out over the map of the room (cells with room to
+        stand, one block up or down allowed)."""
+        from collections import deque
+        y0 = int(math.floor(st["pos"][1] + 0.01))
+        solid = lambda x, y, z: self.world.name_at(x, y, z) not in ("air", None, "short_grass", "tall_grass")
+        def stand(x, z, y):   # a cell to stand in at y, y-1 or y+1 (ground below, room for the body)
+            for yy in (y, y + 1, y - 1):
+                if solid(x, yy - 1, z) and not solid(x, yy, z) and not solid(x, yy + 1, z):
+                    return yy
+            return None
+        start = (int(math.floor(st["pos"][0])), int(math.floor(st["pos"][2])))
+        out = {}
+        for k, p in mem.items():
+            for side in ("ahead", "left", "right", "behind"):
+                out[f"path_{k}_{side}"] = 0
+            goal = {(p[0] + dx, p[2] + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
+            prev, q, ys = {start: None}, deque([start]), {start: y0}
+            end = None
+            while q and len(prev) < 600:
+                c = q.popleft()
+                if c in goal and c != start or (c == start and start in goal):
+                    end = c
+                    break
+                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    n = (c[0] + dx, c[1] + dz)
+                    if n in prev or abs(n[0]) > self.half or abs(n[1]) > self.half:
+                        continue
+                    yy = stand(n[0], n[1], ys[c])
+                    if yy is None:
+                        continue
+                    prev[n], ys[n] = c, yy
+                    q.append(n)
+            if end is None or end == start:
+                continue
+            path = [end]
+            while prev[path[-1]] != start:
+                path.append(prev[path[-1]])
+            path.reverse()
+            tgt = path[min(1, len(path) - 1)]   # a cell or two along, for the direction of the first stretch
+            dx, dz = tgt[0] + 0.5 - st["pos"][0], tgt[1] + 0.5 - st["pos"][2]
+            ang = math.degrees(math.atan2(fx * dz - fz * dx, fx * dx + fz * dz))
+            side = "behind" if abs(ang) > 135 else "right" if ang > 30 else "left" if ang < -30 else "ahead"
+            out[f"path_{k}_{side}"] = 1
+        return out
 
     def ground_ahead(self, st):
         """What is one block ahead at the feet (note 145), as a player reads the ground: the way clear, a step (one
@@ -256,6 +353,7 @@ class CraftWorld(MinecraftWorld):
         f = {k: int(inv.get(k, 0)) for k in ITEMS}
         f["food_level"] = int(st.get("food", 20))
         f["food_carried"] = sum(f.get(k, 0) for k in FOODS)   # any food, as one need for eating (note 144)
+        f["blocks_carried"] = sum(f.get(k, 0) for k in BUILD)   # any junk block, as one need for building (note 147)
         f["hungry"] = int(f["food_level"] < 20)   # eating only works when not full: else "not cooked" took the blame
         f["sword_tier"] = max([3 - i for i, k in enumerate(SWORDS) if inv.get(k, 0) > 0] or [0])
         if self.lesson.get("animals"):   # an animal within reach ahead, and seen ahead (note 144)
@@ -272,8 +370,11 @@ class CraftWorld(MinecraftWorld):
             ahead = self._ahead(st, FRONT_KINDS)
             for k in FRONT_KINDS:
                 f["front_" + k] = int(ahead is not None and ahead[1] == k)
-        if self.lesson.get("terrain"):
-            f.update(self.ground_ahead(st))
+        if self.lesson.get("memory"):
+            f.update(self.remember(st))
+        if (self.lesson.get("terrain") or self.lesson.get("memory") or self.lesson.get("scatter")
+                or self.lesson.get("animals")):   # the ground ahead wherever the bot walks (note 147: missing, a walk
+            f.update(self.ground_ahead(st))     # learned to need a clear way looked blocked)
             f["elevation"] = max(0, int(math.floor(st["pos"][1] + 0.01)) - GROUND_Y)   # blocks above the ground (note 146)
         if self.lesson.get("scatter") or self.lesson.get("terrain"):
             # what is seen straight ahead, up to 12 blocks (note 143): a clean stand-in for recognising it by sight
@@ -305,6 +406,12 @@ class CraftWorld(MinecraftWorld):
                 self.bot.act(ms=450, forward=True, sneak=True)
         elif a == "step back":
             self.bot.act(ms=300, back=True)
+        elif a in ("strafe left", "strafe right"):   # sideways, still facing the same way (note 148)
+            self.bot.act(ms=350, **{"left" if a == "strafe left" else "right": True})
+        elif a in ("turn left a little", "turn right a little"):   # 15 degrees
+            self.bot.act(ms=60, turn=math.radians(15) * (1 if a == "turn left a little" else -1))
+        elif a == "sprint forward":
+            self.bot.act(ms=300, forward=True, sprint=True)
         elif a == "pillar up":
             item = next((k for k in BUILD if before["inventory"].get(k, 0) > 0), None)
             info["pillared"] = False

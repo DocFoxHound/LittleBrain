@@ -13,7 +13,9 @@ reasoning over it.
 from collections import Counter
 
 # facts about where things are (note 145): what is in reach or seen, and the ground ahead
-SPATIAL = ("front_", "seen_", "way_clear", "step_ahead", "wall_ahead", "drop_ahead", "elevation")   # (height too, note 146)
+SPATIAL = ("front_", "seen_", "way_clear", "step_ahead", "wall_ahead", "drop_ahead", "elevation",   # (height too, note 146)
+           "mem_", "table_near", "furnace_near",   # where a thing is remembered, and what stands near (note 147)
+           "path_")   # which way the route to it goes (note 148)
 
 import numpy as np
 
@@ -143,6 +145,14 @@ class RuleModel:
         if eff is None:
             return None
         need = {k: -d for k, d in eff.items() if d < 0}
+        import os
+        moves = {int(x) for x in os.environ.get("RULE_MOVE_ACTIONS", "").split(",") if x}
+        if item.startswith("front_") and int(a) in moves:
+            # moving forward brings a thing into reach only if it is seen ahead (note 147: a rule learned from a few
+            # tries had no needs, and the bot sneaked forward with the stone behind it); with a sense of route, only
+            # if the way to it goes ahead (note 148: around a wall, the thing is not straight ahead)
+            kind = item[len("front_"):]
+            need[("path_" + kind + "_ahead") if os.environ.get("MC_ROUTES") == "1" else ("seen_" + kind)] = 1
         tries = self._tries(a)
         hits = [b for b, c in tries if c.get(item, 0) > 0]
         misses = [b for b, c in tries if c.get(item, 0) <= 0]
@@ -241,12 +251,24 @@ class RuleModel:
             # with things seen at a distance (note 143): in reach is got by the learned rules (walking up to what is
             # seen ahead), and seeing it by the search (turn and look)
             pass
-        elif search is not None and item.startswith(("front_", "seen_")):
+        elif search is not None and (item.startswith(("front_", "seen_"))
+                                     or (item.startswith("path_") and not self._producers(item))):
+            # (a route too when nothing is learned for it, note 148: before the learned turns, it undid walls)
             # getting a kind of block in front is a search, not a rule (what a turn brings into view depends on the
             # layout; its learned "needs" were junk): turn and look, re-planning each step (note 141); a stand-in
             # for visual search
             f = {k: (0 if k.startswith("front_") else v) for k, v in facts.items()}
             f[item] = 1
+            # with a memory of places (note 147): the orienting turn goes toward where it is remembered (or, with a
+            # sense of route, toward where the way to it goes; note 148)
+            kind = item.split("_", 1)[1]
+            if item.startswith("path_"):
+                kind = kind.rsplit("_", 1)[0]
+            right = os.environ.get("RULE_SEARCH_RIGHT")
+            if right is not None and (facts.get(f"path_{kind}_right", 0)
+                                      or (not any(facts.get(f"path_{kind}_{s}", 0) for s in ("left", "behind"))
+                                          and facts.get(f"mem_{kind}_right", 0))):
+                return [int(right)], f
             return [int(search)], f
         if item in stack or len(stack) > 10 or budget[0] <= 0:
             return None
@@ -257,6 +279,8 @@ class RuleModel:
             # in reach comes from walking up to what is seen (note 143)
             scan = {int(x) for x in os.environ.get("RULE_SCAN_ACTIONS", "").split(",") if x}
             if item.startswith(("front_", "seen_")):
+                # (with a memory of places, turning may bring a thing into view: "turn right, when it is remembered
+                # on the right"; note 147)
                 options = [a_ for a_ in options if a_ not in scan]
             moves = {int(x) for x in os.environ.get("RULE_MOVE_ACTIONS", "").split(",") if x}
             if moves:   # only moving brings a thing into reach or view (crafts "had", from misread senses); for the
@@ -295,6 +319,16 @@ class RuleModel:
             tr = [(b, c) for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
             ok = sum(c.get(item, 0) > 0 for _, c in tr)
             return miss + 2.0 * (1.0 - ok / max(1, len(tr)))
+        if oc and len(options) > 1:
+            # a way of making something must have worked at least twice, or half the times its needs were met (note
+            # 147: one cobblestone that came during a sneak, a late pickup, made "sneak forward" a cheap way to get it)
+            def trusted(a):
+                nd = needs(a) or {}
+                tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
+                ok = sum(c.get(item, 0) > 0 for c in tr)
+                return ok >= 2 or (tr and ok / len(tr) >= 0.5)
+            kept = [a for a in options if trusted(a)]
+            options = kept or options
         options.sort(key=cost)
         for a in options:
             plan, f, ok = [], dict(facts), True

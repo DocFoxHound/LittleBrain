@@ -179,7 +179,20 @@ CLIMB = [
     dict(_climb("at a two-high ledge, blocks in hand: up two", "ledge", 2, [{"cobblestone": 4}], each=8), at_ledge=True),
     _climb("a two-high ledge, blocks in hand: up two", "ledge", 2, [{"cobblestone": 4}], each=8, max_steps=25),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "climb": CLIMB, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# navigation with a memory of places (note 147)
+def _nav(name, goal, each=6, max_steps=35, **kw):
+    return dict(dict(name=name, kind="sandbox", goal="*tree", goals=(goal,), memory=True, table="", furnace="",
+                     max_steps=max_steps, cap=300, each=each), **kw)
+NAV = [
+    _nav("turned away from the stone", "cobblestone", scatter=("stone",), ahead=True, turn_away=True,
+         kits=[{"stone_pickaxe": 1}], each=8),
+    _nav("cook what you hunt", "cooked_porkchop", animals=[("pig", 1)], animal_dist=(5.0, 6.5), furnace="near",
+         kits=[{"stone_sword": 1, "coal": 1}], max_steps=40),
+    _nav("around a wall", "cobblestone", terrain="wall", kits=[{"stone_pickaxe": 1}], max_steps=40),
+    _nav("around a wall, again", "cobblestone", terrain="wall", kits=[{"stone_pickaxe": 1}], max_steps=40),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "climb": CLIMB,
+         "nav": NAV, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -237,8 +250,11 @@ def main():
             os.environ["RULE_APPROACH_ACTION"] = str(_A.index("forward"))
             os.environ["RULE_MOVE_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("forward", "jump forward", "sneak forward",
                                                                                    "step back") if n in _A)
-            os.environ["RULE_BUILD_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("place block", "mine") if n in _A)
-            os.environ["RULE_MOVE_ACTIONS"] += "," + ",".join(str(_A.index(n)) for n in ("pillar up",) if n in _A)
+            os.environ["RULE_BUILD_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("place block", "mine", "place table",
+                                                                                    "place furnace") if n in _A)
+            os.environ["RULE_SEARCH_RIGHT"] = str(_A.index("turn right"))
+            os.environ["RULE_MOVE_ACTIONS"] += "," + ",".join(str(_A.index(n)) for n in ("pillar up", "strafe left",
+                                                                                     "strafe right", "sprint forward") if n in _A)
     else:
         from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server
