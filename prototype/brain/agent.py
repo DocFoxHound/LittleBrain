@@ -732,6 +732,23 @@ class BrainAgent:
         if self.rules is not None and isinstance(obs.body.get("state"), dict):
             # the plan's next step, or, with no plan, a pull toward actions little tried (note 138)
             self.rule_facts = dict(obs.body["state"])
+            kinds = [k[len("seen_"):] for k in self.rule_facts if k.startswith("seen_")]
+            if kinds and os.environ.get("VISION_SEEN") in ("learn", "use"):
+                # learned recognition of what is seen ahead (note 149): taught by the clean sense, then standing in
+                from seeing import SeenReadout, eye_features
+                feat = eye_features(obs.image)
+                ro = getattr(self.b, "seen_readout", None)
+                if ro is None or set(ro.kinds) != set(kinds):
+                    ro = self.b.seen_readout = SeenReadout(len(feat), kinds)
+                pred = ro.predict(feat)
+                truth = {k: self.rule_facts["seen_" + k] for k in kinds}
+                self.seen_log = getattr(self, "seen_log", [])
+                self.seen_log.append({k: (round(pred[k], 2), truth[k]) for k in kinds})
+                if os.environ.get("VISION_SEEN") == "learn" and self.learn:
+                    ro.learn(feat, truth)
+                else:
+                    for k in kinds:
+                        self.rule_facts["seen_" + k] = int(pred[k] > 0.5)
             plan = self.rules.plan(self.rule_facts, obs.body.get("goal"), amount=obs.body.get("goal_amount"))
             self.rule_plan = plan
             bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty(self.rule_facts)[:self.n]

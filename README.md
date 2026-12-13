@@ -212,6 +212,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 139. [Climbing with blocks](notes/146-climbing-with-blocks.md): place a block and jump onto it, pillar up: up one 6/6, up two 8/8 (flat and at a ledge)
 140. [Navigation and finer movement](notes/147-navigation-and-finer-movement.md): a memory of places, a sense of route, strafing: round a wall 6/6, turned away 7-8/8; junk blocks for building
 141. [Bridging](notes/148-bridging.md): crouch to the edge and place against the block underfoot: works as a motor program; not yet discovered by the brain (falls in first)
+142. [Learned recognition](notes/149-learned-recognition.md): a readout of the eye's signals, taught in a looking phase, replaces the clean seen-ahead sense: finding still 6/6, 5/6, 12/12, 15/20
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

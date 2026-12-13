@@ -346,11 +346,20 @@ def main():
                     if done:
                         break
                 results.append(bool(info.get("correct")) or (L["kind"] == "chop" and total >= L.get("count", 1)))
+                if a is not None and getattr(a, "seen_log", None):
+                    # learned recognition (note 149): how often it agreed with the truth, when something was ahead
+                    # and when nothing was
+                    pos = [(p >= 0.5) == bool(tr) for d in a.seen_log for p, tr in d.values() if tr]
+                    neg = [(p >= 0.5) == bool(tr) for d in a.seen_log for p, tr in d.values() if not tr]
+                    info["seeing"] = {"when there": round(float(np.mean(pos)), 2) if pos else None, "n there": len(pos),
+                                      "when not": round(float(np.mean(neg)), 2) if neg else None}
+                    a.seen_log = []
                 if a is not None and getattr(a, "rules", None) is not None:
                     info["rules_known"] = len(a.rules.succ)
                     info["first_plan"] = first_plan
                 episodes.write(json.dumps(dict(lesson=L["name"], goal=goal, success=results[-1], steps=info["steps"],
                                                rules=info.get("rules_known"), first_plan=info.get("first_plan"),
+                                               seeing=info.get("seeing"),
                                                reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
                                                inventory=info.get("inventory"),
                                                minutes=round((time.perf_counter() - t0) / 60, 1),

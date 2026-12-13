@@ -1,0 +1,77 @@
+"""Learned recognition of what is seen ahead (note 149): features of the eye's signals in the middle of the view
+(cone-opponent red-green, blue-yellow and brightness, and their texture), and per kind of thing a readout learned
+while a teacher (the clean "seen ahead" sense, standing in for what touch and walking up to things later confirm) is
+there; then it stands in for that sense. As category cells in IT learn from visual input (note 109)."""
+import numpy as np
+
+
+def eye_features(img, strip=0.3, rows=3, cols=3, bins=4):
+    """Features of the middle of the view: per cell of a rows x cols grid over the central strip, a histogram of each
+    opponent signal (red-green, blue-yellow, brightness), the spread of brightness and the edge energy (126 features:
+    on held-out views, logs 0.90 / 0.97 right when there / not, coal ore 0.91 / 0.95, stone 0.77 / 0.88, iron ore
+    0.66 / 0.80; the cell means alone gave 0.61-0.83)."""
+    img = np.asarray(img, np.float32)
+    if img.max() > 1.5:
+        img = img / 255.0
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    lum = (r + g) / 2
+    rg, by = r - g, b - lum
+    H, W = lum.shape
+    x0, x1 = int(W * (0.5 - strip / 2)), int(W * (0.5 + strip / 2))
+    edge = np.abs(np.diff(lum, axis=1, prepend=lum[:, :1])) + np.abs(np.diff(lum, axis=0, prepend=lum[:1, :]))
+    out = []
+    for i in range(rows):
+        for j in range(cols):
+            ys = slice(int(H * i / rows), int(H * (i + 1) / rows))
+            xs = slice(x0 + int((x1 - x0) * j / cols), x0 + int((x1 - x0) * (j + 1) / cols))
+            for ch, lo, hi in ((rg, -0.3, 0.3), (by, -0.4, 0.2), (lum, 0.0, 1.0)):
+                h, _ = np.histogram(ch[ys, xs], bins=bins, range=(lo, hi))
+                out += list(h / max(1, h.sum()))
+            out += [lum[ys, xs].std(), edge[ys, xs].mean()]
+    return np.asarray(out, np.float32)
+
+
+class SeenReadout:
+    """Per kind, a logistic readout from the eye features, learned online from a teacher."""
+
+    def __init__(self, n_features, kinds, lr=0.5, l2=1e-4):
+        self.kinds = list(kinds)
+        self.w = {k: np.zeros(n_features + 1, np.float32) for k in self.kinds}
+        self.mu = np.zeros(n_features, np.float32)
+        self.sd = np.ones(n_features, np.float32)
+        self.n = 0
+        self.lr, self.l2 = lr, l2
+
+    def _x(self, feat):
+        return np.append((feat - self.mu) / (self.sd + 1e-6), 1.0).astype(np.float32)
+
+    def predict(self, feat):
+        x = self._x(feat)
+        return {k: float(1.0 / (1.0 + np.exp(-np.clip(self.w[k] @ x, -30, 30)))) for k in self.kinds}
+
+    def fit(self, F, Y, iters=3000, lr=0.5, l2=1e-3):
+        """A looking phase (note 149): all labelled views at once, the classes balanced (a thing is seen in few views)."""
+        F = np.asarray(F, np.float32)
+        self.mu, self.sd = F.mean(0), F.std(0) + 1e-6
+        self.n = len(F)
+        X = np.hstack([(F - self.mu) / self.sd, np.ones((len(F), 1), np.float32)])
+        for i, k in enumerate(self.kinds):
+            y = np.asarray(Y[:, i], np.float32)
+            pw = (1 - y.mean()) / max(y.mean(), 1e-3)
+            w = np.zeros(X.shape[1])
+            for _ in range(iters):
+                p = 1 / (1 + np.exp(-np.clip(X @ w, -30, 30)))
+                w -= lr * (X.T @ ((p - y) * np.where(y > 0, pw, 1.0)) / len(y) + l2 * w)
+            self.w[k] = w.astype(np.float32)
+
+    def learn(self, feat, teacher):
+        self.n += 1
+        a = 1.0 / min(self.n, 500)   # running mean and spread of the features
+        self.mu += a * (feat - self.mu)
+        self.sd += a * (np.abs(feat - self.mu) - self.sd)
+        x = self._x(feat)
+        for k in self.kinds:
+            if k not in teacher:
+                continue
+            p = 1.0 / (1.0 + np.exp(-np.clip(self.w[k] @ x, -30, 30)))
+            self.w[k] += self.lr * ((float(teacher[k]) - p) * x - self.l2 * self.w[k]) / len(x)
