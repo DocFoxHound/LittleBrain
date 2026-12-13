@@ -12,6 +12,9 @@ reasoning over it.
 """
 from collections import Counter
 
+# facts about where things are (note 145): what is in reach or seen, and the ground ahead
+SPATIAL = ("front_", "seen_", "way_clear", "step_ahead", "wall_ahead", "drop_ahead")
+
 import numpy as np
 
 KEEP = 20   # successes and failures remembered per action
@@ -147,12 +150,17 @@ class RuleModel:
         # what (nearly) always was there: the level 90% of the tries that brought the item about had, so one odd
         # observation does not wipe out a real need (note 142: one log recorded with nothing in front made "a log in
         # front" lose to a junk need)
-        always = {k: sorted(b.get(k, 0) for b in hits)[int(0.1 * len(hits))] for k in keys}
+        # (a fact missing from an older memory, from before it was sensed, is unknown there, not 0; note 145)
+        always = {}
+        for k in keys:
+            known = sorted(b[k] for b in hits if k in b)
+            if len(known) >= 3:
+                always[k] = known[int(0.1 * len(known))]
         always = {k: v for k, v in always.items() if v > 0 and k not in need}
-        if item.startswith(("front_", "seen_")):
+        if item.startswith(SPATIAL):
             # what comes into reach or view depends on where things are, not on what is carried (note 143: a walk
             # that fell short, the distance unseen, was "explained" by a pickaxe that happened to differ)
-            always = {k: v for k, v in always.items() if k.startswith(("front_", "seen_"))}
+            always = {k: v for k, v in always.items() if k.startswith(SPATIAL)}
         import os
         if os.environ.get("RULE_NEEDS", "explain") == "necessary":
             # a need is what the action (almost) never worked without (note 144): among the tries that had what it
@@ -184,9 +192,10 @@ class RuleModel:
                 break
             # the need that explains the most failures; on a tie, the more general one, a tier ("any pickaxe") over a
             # particular tool (note 143: "a wooden pickaxe" had been picked, and a stone one in hand was not enough)
-            best = max(always, key=lambda k: (sum(b.get(k, 0) < always[k] for b in open_),
+            lacks = lambda b, k: k in b and b[k] < always[k]   # (unknown in an older memory: not counted, note 145)
+            best = max(always, key=lambda k: (sum(lacks(b, k) for b in open_),
                                               k.endswith(("_tier", "_carried"))))   # any food carried, too (note 144)
-            if sum(b.get(best, 0) < always[best] for b in open_) == 0:
+            if sum(lacks(b, best) for b in open_) == 0:
                 break
             need[best] = always.pop(best)
         return need
@@ -241,14 +250,16 @@ class RuleModel:
             return None
         budget[0] -= 1
         options = self._producers(item)
-        if os.environ.get("RULE_APPROACH") == "1" and item.startswith(("front_", "seen_")):
+        if os.environ.get("RULE_APPROACH") == "1" and item.startswith(SPATIAL):
             # turning is for scanning, not a way to bring a thing into reach (what it brings depends on the layout):
             # in reach comes from walking up to what is seen (note 143)
             scan = {int(x) for x in os.environ.get("RULE_SCAN_ACTIONS", "").split(",") if x}
-            options = [a_ for a_ in options if a_ not in scan]
+            if item.startswith(("front_", "seen_")):
+                options = [a_ for a_ in options if a_ not in scan]
             moves = {int(x) for x in os.environ.get("RULE_MOVE_ACTIONS", "").split(",") if x}
-            if moves:   # only moving brings a thing into reach or view (crafts "had", from misread senses)
-                options = [a_ for a_ in options if a_ in moves]
+            if moves:   # only moving brings a thing into reach or view (crafts "had", from misread senses); for the
+                # ground ahead, turning too (facing a clear way)
+                options = [a_ for a_ in options if a_ in moves or (a_ in scan and not item.startswith(("front_", "seen_")))]
         approach = os.environ.get("RULE_APPROACH_ACTION")
         if (approach is not None and item.startswith("front_") and not options
                 and os.environ.get("RULE_APPROACH") == "1"):
@@ -287,7 +298,7 @@ class RuleModel:
                     missing = [(k, v) for k, v in needs(a).items() if f.get(k, 0) < v]
                     # what must be in front is found last, just before the action (note 142: searching first, then
                     # making a tool elsewhere, turned the bot away and back for a whole episode)
-                    missing.sort(key=lambda kv: kv[0].startswith(("front_", "seen_")))
+                    missing.sort(key=lambda kv: kv[0].startswith(SPATIAL))
                     if not missing:
                         break
                     for k, v in missing:

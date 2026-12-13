@@ -157,7 +157,18 @@ FOOD = [
     _food("hungry, two pigs walking about", "food_level", hungry=True, animals=[("pig", 2)], animal_dist=(3.0, 6.5),
           still=False, kits=SWORDS_HELD, furnace="near", start={"coal": 1}, max_steps=40),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# terrain (note 145): an obstacle between the bot and a stone column 7 blocks ahead; a stone pickaxe in hand
+def _terrain(name, kinds, each=6, max_steps=25):
+    return dict(name=name, kind="sandbox", goal="*tree", goals=("cobblestone",), terrain=kinds,
+                kits=[{"stone_pickaxe": 1}], table="", furnace="", max_steps=max_steps, cap=300, each=each)
+TERRAIN = [
+    _terrain("a step in the way", "step"),
+    _terrain("starting in a pit", "pit"),
+    _terrain("a trench in the way", "trench"),
+    _terrain("a wall in the way (around it)", "wall", max_steps=35),
+    _terrain("any of them", "step|pit|trench|wall", each=12, max_steps=35),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -213,7 +224,8 @@ def main():
             os.environ["RULE_SEARCH_ACTION"] = str(_A.index("turn left"))
             os.environ["RULE_SCAN_ACTIONS"] = f"{_A.index('turn left')},{_A.index('turn right')}"
             os.environ["RULE_APPROACH_ACTION"] = str(_A.index("forward"))
-            os.environ["RULE_MOVE_ACTIONS"] = f"{_A.index('forward')},{_A.index('jump forward')}"
+            os.environ["RULE_MOVE_ACTIONS"] = ",".join(str(_A.index(n)) for n in ("forward", "jump forward", "sneak forward",
+                                                                                   "step back") if n in _A)
     else:
         from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server

@@ -76,8 +76,14 @@ class BrainAgent:
         self.rules, self.rule_facts, self.rule_plan = None, None, None
         if os.environ.get("RULES", "0") == "1":   # rules of action and a plan backward from the goal (note 138)
             from rules import RuleModel
-            if getattr(brain, "rules", None) is None or brain.rules.k != n_actions:
+            if getattr(brain, "rules", None) is None or brain.rules.k > n_actions:
                 brain.rules = RuleModel(n_actions)
+            elif brain.rules.k < n_actions:   # actions added at the end: the rules are kept (note 145)
+                brain.rules.k = n_actions
+                for name in ("tries", "wins"):
+                    arr = getattr(brain.rules, name, None)
+                    if arr is not None and len(arr) < n_actions:
+                        setattr(brain.rules, name, np.concatenate([arr, np.zeros(n_actions - len(arr), np.float32)]))
             self.rules = brain.rules
         saved = getattr(brain, "planner_abs", None)   # a planner saved with the brain is used again (note 135)
         if saved is not None and saved.k == n_actions:
@@ -744,6 +750,12 @@ class BrainAgent:
                 # no plan for the goal: try the action that makes that very thing (note 142; an untried recipe is
                 # then found where its ingredients are at hand)
                 bonus[goal_act] += float(os.environ.get("RULE_GOAL_TRY", "0"))
+            # frustration (note 145): the plan's step did nothing twice in a row here: explore instead this time
+            same_step = plan and getattr(self, "_plan_last", None) == (plan[0], tuple(sorted(self.rule_facts.items())))
+            self._plan_fails = (getattr(self, "_plan_fails", 0) + 1) if same_step else 0
+            self._plan_last = (plan[0], tuple(sorted(self.rule_facts.items()))) if plan else None
+            if plan and self._plan_fails >= int(os.environ.get("RULE_FRUSTRATION", "1000000")):
+                plan = None
             if plan:
                 bonus = bonus * 0.0
                 bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))

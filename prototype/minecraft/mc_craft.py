@@ -29,6 +29,7 @@ ITEMS = RAW + ("iron_ingot",) + TREE + FOODS
 MOVES = ("forward", "turn left", "turn right", "jump forward", "look up", "look down")
 ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) + ("place table", "place furnace",
                                                                                  "smelt")
+ACTIONS = ACTIONS + ("sneak forward", "step back")   # terrain (note 145), added at the end so rules keep their numbers
 FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of fuel
 GOALS = ("none",) + TREE + ("iron_ingot",)
 # what tools are for (note 141): resources around the bot, mined with the right tool
@@ -48,7 +49,7 @@ class CraftWorld(MinecraftWorld):
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near",
                               around=None, kits=None, scatter=None, ahead=False, animals=None, animal_dist=(2.5, 3.0),
-                              animal_ahead=False, still=True, hungry=False), **lesson}
+                              animal_ahead=False, still=True, hungry=False, terrain=None), **lesson}
 
     def _cmd(self, cmd):
         """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
@@ -66,7 +67,7 @@ class CraftWorld(MinecraftWorld):
         self._clear()
         self._cmd(f"clear {self.name}")
         face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
-        self._cmd(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0")
+        self._cmd(f"tp {self.name} 0.5 {GROUND_Y + (3 if self.lesson.get('terrain') else 0)} 0.5 {face:.1f} 0")
         start = dict(L.get("start") or {})
         if L.get("kits"):   # one of the tool kits (note 141)
             for k, n in L["kits"][int(self.rng.integers(len(L["kits"])))].items():
@@ -95,6 +96,33 @@ class CraftWorld(MinecraftWorld):
                 self._cmd(f"fill {p[0]} {GROUND_Y} {p[1]} {p[0]} {GROUND_Y + 2} {p[1]} minecraft:{kind}")
                 expect.update({(p[0], GROUND_Y + j, p[1]): kind for j in range(3)})
         self._cmd("kill @e[type=!player,type=!item]")
+        self._cmd(f"fill {-self.half + 1} {GROUND_Y - 3} {-self.half + 1} {self.half - 1} {GROUND_Y - 2} {self.half - 1} "
+                  f"minecraft:grass_block")   # (trenches and pits filled again)
+        self.spawn_y = GROUND_Y
+        if L.get("terrain"):
+            # an obstacle across the way to a stone column straight ahead (note 145): a one-block step, a pit to start
+            # in, a one-wide trench 3 deep, or a two-high wall 3 wide (to be walked around)
+            kind = str(self.rng.choice(L["terrain"].split("|")))
+            self.terrain_kind = kind
+            fx, fz = -math.sin(math.radians(face)) , math.cos(math.radians(face))
+            fx, fz = int(round(fx)), int(round(fz))
+            px, pz = -fz, fx   # across the way
+            at = lambda d: (0 + fx * d, 0 + fz * d)
+            sx, sz = at(7)   # out of reach until the obstacle is crossed
+            self._cmd(f"fill {sx} {GROUND_Y} {sz} {sx} {GROUND_Y + 2} {sz} minecraft:stone")
+            expect.update({(sx, GROUND_Y + j, sz): "stone" for j in range(3)})
+            cx, cz = at(3)
+            w = 7 if kind in ("step", "trench") else 1
+            x1, z1, x2, z2 = cx - px * w, cz - pz * w, cx + px * w, cz + pz * w
+            if kind == "step":
+                self._cmd(f"fill {x1} {GROUND_Y} {z1} {x2} {GROUND_Y} {z2} minecraft:oak_planks")
+            elif kind == "wall":
+                self._cmd(f"fill {x1} {GROUND_Y} {z1} {x2} {GROUND_Y + 1} {z2} minecraft:oak_planks")
+            elif kind == "trench":
+                self._cmd(f"fill {x1} {GROUND_Y - 3} {z1} {x2} {GROUND_Y - 1} {z2} minecraft:air")
+            elif kind == "pit":
+                self._cmd(f"fill -1 {GROUND_Y - 1} -1 1 {GROUND_Y - 1} 1 minecraft:air")
+                self.spawn_y = GROUND_Y - 1
         for kind, n in (L.get("animals") or []):
             # animals (note 144): standing still (`still`, for the first lessons) or free, at a distance; with
             # `animal_ahead`, within 20 degrees of facing
@@ -128,6 +156,8 @@ class CraftWorld(MinecraftWorld):
             self._cmd(f"effect give {self.name} minecraft:saturation 1 20 true")
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
+        if L.get("terrain"):   # placed after the terrain is built (a pit: inside it)
+            self._cmd(f"tp {self.name} 0.5 {self.spawn_y} 0.5 {face:.1f} 0")
         self.server.sync()
         st = self._settled(quiet=True)   # the room's changes all arrived before its snapshot (note 140)
         for _ in range(15):
@@ -176,6 +206,18 @@ class CraftWorld(MinecraftWorld):
                 count = None
         return inv
 
+    def ground_ahead(self, st):
+        """What is one block ahead at the feet (note 145), as a player reads the ground: the way clear, a step (one
+        block, room above), a wall (two high), a drop (no ground). Clean facts, like the other senses."""
+        yaw = st["yaw"]
+        fx, fz = -math.sin(yaw), -math.cos(yaw)
+        x, z = int(math.floor(st["pos"][0] + 1.0 * fx)), int(math.floor(st["pos"][2] + 1.0 * fz))
+        y = int(math.floor(st["pos"][1] + 0.01))
+        solid = lambda yy: self.world.name_at(x, yy, z) not in ("air", None, "short_grass", "tall_grass")
+        foot, head, above, floor = solid(y), solid(y + 1), solid(y + 2), solid(y - 1)
+        return {"way_clear": int(not foot and not head and floor), "step_ahead": int(foot and not head and not above),
+                "wall_ahead": int(foot and head), "drop_ahead": int(not foot and not floor)}
+
     def _animal_ahead(self, st, kind, reach, half_angle):
         fwd = (-math.sin(st["yaw"]), -math.cos(st["yaw"]))
         for e in st.get("entities") or []:
@@ -215,11 +257,13 @@ class CraftWorld(MinecraftWorld):
         # stone pickaxe" is then one need (any of several tools could not be)
         f["pickaxe_tier"] = max([3 - i for i, k in enumerate(PICKS) if inv.get(k, 0) > 0] or [0])
         f["axe_tier"] = max([3 - i for i, k in enumerate(AXES) if inv.get(k, 0) > 0] or [0])
-        if self.lesson.get("around") or self.lesson.get("scatter"):   # what is in front within reach (note 141)
+        if self.lesson.get("around") or self.lesson.get("scatter") or self.lesson.get("terrain"):   # in reach (note 141)
             ahead = self._ahead(st, FRONT_KINDS)
             for k in FRONT_KINDS:
                 f["front_" + k] = int(ahead is not None and ahead[1] == k)
-        if self.lesson.get("scatter"):
+        if self.lesson.get("terrain"):
+            f.update(self.ground_ahead(st))
+        if self.lesson.get("scatter") or self.lesson.get("terrain"):
             # what is seen straight ahead, up to 12 blocks (note 143): a clean stand-in for recognising it by sight
             for k in FRONT_KINDS:
                 f["seen_" + k] = int(self._ahead(st, (k,), reach=12.0, half_angle=25.0) is not None)
@@ -241,8 +285,15 @@ class CraftWorld(MinecraftWorld):
         info = {}
         if a == "forward":
             self.bot.act(ms=300, forward=True)
-        elif a == "jump forward":
-            self.bot.act(ms=300, forward=True, jump=True)
+        elif a == "sneak forward":
+            # crouched: stops at an edge instead of falling, as in the game (Mineflayer's physics walked the crouching
+            # bot over it); a motor program: no step over a drop (note 145)
+            if not self.ground_ahead(before).get("drop_ahead"):
+                self.bot.act(ms=450, forward=True, sneak=True)
+        elif a == "step back":
+            self.bot.act(ms=300, back=True)
+        elif a == "jump forward":   # a running jump (note 145): clears a step up, or a one-wide trench
+            self.bot.act(ms=400, forward=True, jump=True, sprint=True)
         elif a in ("turn left", "turn right"):
             self.bot.act(ms=60, turn=self.turn if a == "turn left" else -self.turn)
         elif a in ("look up", "look down"):
