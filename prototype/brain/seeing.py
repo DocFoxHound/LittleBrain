@@ -31,6 +31,34 @@ def eye_features(img, strip=0.3, rows=3, cols=3, bins=4):
     return np.asarray(out, np.float32)
 
 
+def ground_features(img, rows=3, cols=3, bins=4):
+    """The lower middle of the view, finer (note 151): where the ground one block ahead shows."""
+    img = np.asarray(img, np.float32)
+    if img.max() > 1.5:
+        img = img / 255.0
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    lum = (r + g) / 2
+    rg, by = r - g, b - lum
+    H, W = lum.shape
+    ys0, xs0, xs1 = int(H * 0.45), int(W * 0.3), int(W * 0.7)
+    edge = np.abs(np.diff(lum, axis=1, prepend=lum[:, :1])) + np.abs(np.diff(lum, axis=0, prepend=lum[:1, :]))
+    out = []
+    for i in range(rows):
+        for j in range(cols):
+            ys = slice(ys0 + int((H - ys0) * i / rows), ys0 + int((H - ys0) * (i + 1) / rows))
+            xs = slice(xs0 + int((xs1 - xs0) * j / cols), xs0 + int((xs1 - xs0) * (j + 1) / cols))
+            for ch, lo, hi in ((rg, -0.3, 0.3), (by, -0.4, 0.2), (lum, 0.0, 1.0)):
+                h, _ = np.histogram(ch[ys, xs], bins=bins, range=(lo, hi))
+                out += list(h / max(1, h.sum()))
+            out += [lum[ys, xs].std(), edge[ys, xs].mean()]
+    return np.asarray(out, np.float32)
+
+
+def view_features(img):
+    """The middle of the view and the lower middle together (252 features)."""
+    return np.concatenate([eye_features(img), ground_features(img)])
+
+
 class SeenReadout:
     """Per kind, a logistic readout from the eye features, learned online from a teacher."""
 

@@ -365,6 +365,10 @@ def main():
                     if done:
                         break
                 results.append(bool(info.get("correct")) or (L["kind"] == "chop" and total >= L.get("count", 1)))
+                if a is not None and getattr(a, "ground_log", None):   # learned ground senses (note 151)
+                    gl = a.ground_log
+                    info["ground_seeing"] = round(float(np.mean([(p >= 0.5) == bool(tr) for d in gl for p, tr in d.values()])), 2)
+                    a.ground_log = []
                 if a is not None and getattr(a, "seen_log", None):
                     # learned recognition (note 149): how often it agreed with the truth, when something was ahead
                     # and when nothing was
@@ -378,7 +382,7 @@ def main():
                     info["first_plan"] = first_plan
                 episodes.write(json.dumps(dict(lesson=L["name"], goal=goal, success=results[-1], steps=info["steps"],
                                                rules=info.get("rules_known"), first_plan=info.get("first_plan"),
-                                               seeing=info.get("seeing"),
+                                               seeing=info.get("seeing"), ground_seeing=info.get("ground_seeing"),
                                                reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
                                                inventory=info.get("inventory"),
                                                minutes=round((time.perf_counter() - t0) / 60, 1),

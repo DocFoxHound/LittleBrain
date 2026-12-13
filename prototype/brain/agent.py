@@ -749,6 +749,16 @@ class BrainAgent:
                 else:
                     for k in kinds:
                         self.rule_facts["seen_" + k] = int(pred[k] > 0.5)
+            gro = getattr(self.b, "ground_readout", None)
+            if gro is not None and os.environ.get("VISION_GROUND") == "use":
+                # the ground ahead from the brain's own vision (note 151), not the clean sense
+                from seeing import view_features
+                gpred = gro.predict(view_features(obs.image))
+                self.ground_log = getattr(self, "ground_log", [])
+                self.ground_log.append({k: (round(gpred[k], 2), self.rule_facts.get(k, 0)) for k in gro.kinds})
+                for k in gro.kinds:
+                    if k in self.rule_facts:
+                        self.rule_facts[k] = int(gpred[k] > 0.5)
             plan = self.rules.plan(self.rule_facts, obs.body.get("goal"), amount=obs.body.get("goal_amount"))
             self.rule_plan = plan
             bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty(self.rule_facts)[:self.n]
