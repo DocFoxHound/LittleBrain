@@ -52,7 +52,13 @@ class RuleModel:
                                             np.zeros(len(self.tries) - len(getattr(self, "wins", [])), np.float32)])
             self.wins[a] += 1
             self.succ.setdefault(a, []).append((before, change))
-            self.succ[a] = self.succ[a][-KEEP:]
+            # the last KEEP successes of each kind of result (note 141: mining coal and logs pushed the cobblestone
+            # and iron examples out of a single list of 20)
+            kind = lambda c: tuple(sorted(k for k, d in c.items() if d > 0))
+            mine = kind(change)
+            same = [i for i, (_, c) in enumerate(self.succ[a]) if kind(c) == mine]
+            if len(same) > KEEP:
+                del self.succ[a][same[0]]
             ex = self.extra.get(a, {})
             for k in [k for k, v in ex.items() if before.get(k, 0) < v]:
                 del ex[k]   # a success without it: not needed
@@ -73,7 +79,7 @@ class RuleModel:
                 if lacking:
                     self.extra.setdefault(a, {}).update(lacking)
             self.fail.setdefault(a, []).append(before)
-            self.fail[a] = self.fail[a][-KEEP:]
+            self.fail[a] = self.fail[a][-3 * KEEP:]
 
     def effect(self, a):
         s = self.succ.get(int(a))
@@ -115,6 +121,50 @@ class RuleModel:
         here = np.array([self.tried_in.get((a, hand), 0) for a in range(len(self.tries))], np.float32)
         return 1.0 / np.sqrt((1.0 + here) * (1.0 + wins))
 
+    # ------------------------------------------------------------------ rules by outcome (note 141)
+    # With RULE_OUTCOMES=1 a rule is (action, what it brings about): what mining gives depends on what is in front and
+    # what is carried. Its effect is the commonest change among the tries that brought the item about; its needs are
+    # what it uses up and, chosen greedily, what was always there when it brought the item about and missing in the
+    # most tries that did not (the needs that explain the failures; few junk needs, which a single surprise added).
+    def _tries(self, a):
+        return list(self.succ.get(a, [])) + [(b, {}) for b in self.fail.get(a, [])]
+
+    def effect_for(self, a, item):
+        hits = [c for _, c in self.succ.get(a, []) if c.get(item, 0) > 0]
+        if not hits:
+            return None
+        return dict(Counter(tuple(sorted(c.items())) for c in hits).most_common(1)[0][0])
+
+    def needs_for(self, a, item):
+        eff = self.effect_for(a, item)
+        if eff is None:
+            return None
+        need = {k: -d for k, d in eff.items() if d < 0}
+        tries = self._tries(a)
+        hits = [b for b, c in tries if c.get(item, 0) > 0]
+        misses = [b for b, c in tries if c.get(item, 0) <= 0]
+        keys = set().union(*hits) if hits else set()
+        always = {k: min(b.get(k, 0) for b in hits) for k in keys}
+        always = {k: v for k, v in always.items() if v > 0 and k not in need}
+        for _ in range(6):
+            # the tries the needs so far would allow but that did not bring the item about
+            open_ = [b for b in misses if all(b.get(k, 0) >= v for k, v in need.items())]
+            if not open_ or not always:
+                break
+            best = max(always, key=lambda k: sum(b.get(k, 0) < always[k] for b in open_))
+            if sum(b.get(best, 0) < always[best] for b in open_) == 0:
+                break
+            need[best] = always.pop(best)
+        return need
+
+    def _apply_for(self, facts, a, item):
+        out = dict(facts)
+        for k, d in (self.effect_for(a, item) or {}).items():
+            out[k] = max(0, out.get(k, 0) + d)
+            if k.endswith("_near") or k.startswith("front_"):
+                out[k] = min(out[k], 1)
+        return out
+
     # ------------------------------------------------------------------ planning
     def plan(self, facts, goal, limit=60):
         """Actions that get one more of `goal` than there is now, by working backward from it; None if no plan."""
@@ -124,10 +174,14 @@ class RuleModel:
         out = self._achieve(facts, goal, facts.get(goal, 0) + 1, (), [limit])
         return None if out is None else out[0]
 
+    def _outcomes(self):
+        import os
+        return os.environ.get("RULE_OUTCOMES", "0") == "1"
+
     def _producers(self, item):
         found = []
         for a in self.succ:
-            eff = self.effect(a)
+            eff = self.effect_for(a, item) if self._outcomes() else self.effect(a)
             if eff and eff.get(item, 0) > 0:
                 found.append(a)
         return found
@@ -135,19 +189,40 @@ class RuleModel:
     def _achieve(self, facts, item, n, stack, budget):
         if facts.get(item, 0) >= n:
             return [], facts
+        import os
+        search = os.environ.get("RULE_SEARCH_ACTION")
+        if search is not None and item.startswith("front_"):
+            # getting a kind of block in front is a search, not a rule (what a turn brings into view depends on the
+            # layout; its learned "needs" were junk): turn and look, re-planning each step (note 141); a stand-in
+            # for visual search
+            f = {k: (0 if k.startswith("front_") else v) for k, v in facts.items()}
+            f[item] = 1
+            return [int(search)], f
         if item in stack or len(stack) > 10 or budget[0] <= 0:
             return None
         budget[0] -= 1
         options = self._producers(item)
-        # fewest needs missing first
-        options.sort(key=lambda a: sum(max(0, v - facts.get(k, 0)) for k, v in (self.needs(a) or {}).items()))
+        oc = self._outcomes()
+        needs = (lambda a: self.needs_for(a, item)) if oc else self.needs
+        apply = (lambda f, a: self._apply_for(f, a, item)) if oc else self.apply
+        ok_ = (lambda f, a: all(f.get(k, 0) >= v for k, v in (needs(a) or {}).items())) if oc else self.applicable
+        # fewest needs missing first; with outcomes, then the most reliable (digging up the table to get one, which
+        # works only when facing it, lost to crafting one)
+        def cost(a):
+            miss = sum(max(0, v - facts.get(k, 0)) for k, v in (needs(a) or {}).items())
+            if not oc:
+                return miss
+            tr = self._tries(a)
+            ok = sum(c.get(item, 0) > 0 for _, c in tr)
+            return miss + 2.0 * (1.0 - ok / max(1, len(tr)))
+        options.sort(key=cost)
         for a in options:
             plan, f, ok = [], dict(facts), True
             for _ in range(20):
                 if f.get(item, 0) >= n:
                     break
                 for _ in range(4):   # meeting one need can use up another: check all again
-                    missing = [(k, v) for k, v in self.needs(a).items() if f.get(k, 0) < v]
+                    missing = [(k, v) for k, v in needs(a).items() if f.get(k, 0) < v]
                     if not missing:
                         break
                     for k, v in missing:
@@ -158,10 +233,10 @@ class RuleModel:
                         plan, f = plan + sub[0], sub[1]
                     if not ok:
                         break
-                if not ok or not self.applicable(f, a):
+                if not ok or not ok_(f, a):
                     ok = False
                     break
-                f = self.apply(f, a)
+                f = apply(f, a)
                 plan.append(a)
             if ok and f.get(item, 0) >= n:
                 return plan, f

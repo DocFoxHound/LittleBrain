@@ -30,6 +30,12 @@ ACTIONS = MOVES + ("mine", "attack", "eat") + tuple("craft " + i for i in TREE) 
                                                                                  "smelt")
 FUEL = {"coal": 8, "oak_planks": 1, "oak_log": 1}   # items smelted per piece of fuel
 GOALS = ("none",) + TREE + ("iron_ingot",)
+# what tools are for (note 141): resources around the bot, mined with the right tool
+FRONT_KINDS = ("oak_log", "stone", "coal_ore", "iron_ore")
+GOALS = GOALS + ("cobblestone", "coal", "raw_iron", "oak_log")
+PICKS = ("iron_pickaxe", "stone_pickaxe", "wooden_pickaxe")
+AXES = ("iron_axe", "stone_axe", "wooden_axe")
+SIDES = {"N": (0, -2), "E": (2, 0), "S": (0, 2), "W": (-2, 0)}
 
 
 class CraftWorld(MinecraftWorld):
@@ -37,8 +43,8 @@ class CraftWorld(MinecraftWorld):
     n_actions = len(ACTIONS)
 
     def set_lesson(self, **lesson):
-        self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near"),
-                       **lesson}
+        self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near",
+                              around=None, kits=None), **lesson}
 
     def _cmd(self, cmd):
         """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
@@ -58,8 +64,17 @@ class CraftWorld(MinecraftWorld):
         face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
         self._cmd(f"tp {self.name} 0.5 {GROUND_Y} 0.5 {face:.1f} 0")
         start = dict(L.get("start") or {})
-        # a table and a furnace standing nearby, or carried (to be placed), or absent
-        for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 0)), ("furnace", L.get("furnace"), (-2, 0))):
+        if L.get("kits"):   # one of the tool kits (note 141)
+            for k, n in L["kits"][int(self.rng.integers(len(L["kits"])))].items():
+                start[k] = start.get(k, 0) + n
+        if L.get("around"):
+            # a column of 3 blocks of each kind, 2 blocks away in the four directions, kinds shuffled each episode
+            kinds = list(L["around"])
+            self.rng.shuffle(kinds)
+            for (dx, dz), kind in zip(SIDES.values(), kinds):
+                self._cmd(f"fill {dx} {GROUND_Y} {dz} {dx} {GROUND_Y + 2} {dz} minecraft:{kind}")
+        # a table and a furnace standing nearby (on the diagonals, out of the way of what is around), carried, or absent
+        for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 2)), ("furnace", L.get("furnace"), (-2, 2))):
             where = self.rng.choice(where.split("|")) if where else None
             if where == "near":
                 self._cmd(f"setblock {dx} {GROUND_Y} {dz} minecraft:{block}")
@@ -126,6 +141,14 @@ class CraftWorld(MinecraftWorld):
         f = {k: int(inv.get(k, 0)) for k in ITEMS}
         f["table_near"] = int(self._table_near(st["pos"]))
         f["furnace_near"] = int(self._table_near(st["pos"], block="furnace"))
+        # the best pickaxe and axe held, as a tier (0 none, 1 wooden, 2 stone, 3 iron; note 141): "needs at least a
+        # stone pickaxe" is then one need (any of several tools could not be)
+        f["pickaxe_tier"] = max([3 - i for i, k in enumerate(PICKS) if inv.get(k, 0) > 0] or [0])
+        f["axe_tier"] = max([3 - i for i, k in enumerate(AXES) if inv.get(k, 0) > 0] or [0])
+        if self.lesson.get("around"):   # what is in front within reach (note 141)
+            ahead = self._ahead(st, FRONT_KINDS)
+            for k in FRONT_KINDS:
+                f["front_" + k] = int(ahead is not None and ahead[1] == k)
         return f
 
     def _obs(self, st, first=False, motion=None):
@@ -170,15 +193,34 @@ class CraftWorld(MinecraftWorld):
         elif a == "smelt":
             info["smelted"] = self._smelt(before)
         elif a == "mine":
-            hit = self._ahead(before, ("crafting_table", "furnace", "oak_log", "stone", "cobblestone", "coal_ore",
-                                       "iron_ore"))
+            hit = self._ahead(before, FRONT_KINDS + ("cobblestone",))
+            if hit is None:
+                hit = self._ahead(before, ("crafting_table", "furnace"))
+            # the right tool for the block (a motor program); without one that can break it, nothing happens in the
+            # time of one action (stone and coal need a pickaxe; iron ore a stone or iron one) (note 141)
+            inv = before["inventory"]
+            tool = None
+            if hit is not None and hit[1] in ("stone", "cobblestone", "coal_ore", "iron_ore", "furnace"):
+                ok = PICKS[:2] if hit[1] == "iron_ore" else PICKS
+                tool = next((k for k in ok if inv.get(k, 0) > 0), None)
+                if tool is None:
+                    hit = None
+            elif hit is not None and hit[1] in ("oak_log", "crafting_table"):
+                tool = next((k for k in AXES if inv.get(k, 0) > 0), None)
             if hit is not None:
-                r = self.bot.dig(hit[0])
+                had = self.server_inventory() or {}
+                r = self.bot.dig(hit[0], tool=tool)
                 info["mined"] = r.get("dug")
                 if r.get("dug"):
                     self.world.apply([[*hit[0], "air"]])
                 self._cmd(f"execute at {self.name} run tp @e[type=item,distance=..8] {self.name}")
                 self.server.sync()
+                if r.get("dug"):
+                    # a dropped item cannot be picked up for about half a second: wait for it (else its arrival was
+                    # credited to a later action; note 141)
+                    end = time.time() + 1.2
+                    while time.time() < end and (self.server_inventory() or {}) == had:
+                        time.sleep(0.05)
         elif a == "attack":
             info["hit"] = self.bot.attack().get("hit")
         elif a == "eat":

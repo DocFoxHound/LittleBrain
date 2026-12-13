@@ -94,7 +94,31 @@ SANDBOX = [
     dict(name="the crafting tree", kind="sandbox", goal="*tree", start=PILE, table="near|held", furnace="near|held",
          max_steps=30, cap=300, each=3),   # every goal 3 times, shuffled (note 140), not stopping at the first 70%
 ]
-_SETS = {"sandbox": SANDBOX, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# what tools are for (note 141): resources around (shuffled), tool kits; every kit can reach every goal from 3 logs
+AROUND = ("oak_log", "stone", "coal_ore", "iron_ore")
+KITS = [{"oak_log": 3}, {"oak_log": 3, "wooden_pickaxe": 1}, {"oak_log": 3, "stone_pickaxe": 1},
+        {"oak_log": 3, "wooden_pickaxe": 1, "stick": 2}, {"oak_log": 3, "wooden_axe": 1}]
+def _tool(name, goal, around, kits, each=8, max_steps=20):
+    return dict(name=name, kind="sandbox", goal="*tree", goals=(goal,), around=around, kits=kits, table="near",
+                furnace="near", max_steps=max_steps, cap=300, each=each)
+
+
+# focused lessons first (note 141: open play among four resources rarely mined; the rule is found quickly where only
+# one thing can be mined), then mixed, then a chain
+TOOLS = [
+    _tool("stone around, a pickaxe held", "cobblestone", ("stone",) * 4, [{"wooden_pickaxe": 1}, {"stone_pickaxe": 1}]),
+    _tool("coal around, a pickaxe held", "coal", ("coal_ore",) * 4, [{"wooden_pickaxe": 1}, {"stone_pickaxe": 1}]),
+    _tool("iron around, a wooden or stone pickaxe", "raw_iron", ("iron_ore",) * 4,
+          [{"wooden_pickaxe": 1}, {"stone_pickaxe": 1}], each=12),
+    _tool("logs around, an axe or bare hands", "oak_log", ("oak_log",) * 4, [{}, {"wooden_axe": 1}]),
+    _tool("stone around, a pickaxe or bare hands", "cobblestone", ("stone",) * 4, [{}, {"wooden_pickaxe": 1}], each=12),
+    dict(name="everything around, mixed kits", kind="sandbox", goal="*tree",
+         goals=("cobblestone", "coal", "raw_iron", "oak_log"), around=AROUND, kits=KITS, table="near",
+         furnace="near", max_steps=30, cap=300, each=5),
+    _tool("raw iron from a wooden pickaxe and sticks", "raw_iron", AROUND,
+          [{"wooden_pickaxe": 1, "stick": 2}], each=10, max_steps=40),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -145,6 +169,9 @@ def main():
         from mc_craft import CraftWorld as MinecraftWorld, GOALS, TREE, ITEMS
         TARGETS = TREE + ("iron_ingot",)
         os.environ.setdefault("HELD_COUNT", str(len(ITEMS)))
+        if os.environ.get("RULE_SEARCH") == "1":   # the search step for "a kind of block in front" (note 141)
+            from mc_craft import ACTIONS as _A
+            os.environ["RULE_SEARCH_ACTION"] = str(_A.index("turn left"))
     else:
         from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server
@@ -192,14 +219,15 @@ def main():
             results = []
             order = None
             if L.get("each"):   # every goal L["each"] times, in a shuffled order
-                order = [t_ for t_ in TARGETS for _ in range(int(L["each"]))]
+                order = [t_ for t_ in (L.get("goals") or TARGETS) for _ in range(int(L["each"]))]
                 rng.shuffle(order)
             while len(results) < min(len(order) if order else L["cap"], int(os.environ.get("MC_CAP", "1000000"))):
                 goal = (order[len(results)] if order else str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree")
                         else L["goal"])
-                g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal")}, goal=goal)
+                g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal", "goals")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
+                first_plan = None
                 while True:
                     gx = g.goal_screen_x(g.last)
                     act = int(rng.integers(g.n_actions)) if rand else a.begin_turn(obs)
@@ -207,6 +235,8 @@ def main():
                         vis += 1
                         at = getattr(a, "attended", None)
                         on += int(at is not None and abs(at[0] - gx) < 0.12)
+                    if first_plan is None and a is not None and getattr(a, "rule_plan", None) is not None:
+                        first_plan = [g.action_names[x] for x in a.rule_plan]
                     obs, r, done, info = g.step(act)
                     total += r
                     if not rand:
@@ -217,8 +247,9 @@ def main():
                 results.append(bool(info.get("correct")) or (L["kind"] == "chop" and total >= L.get("count", 1)))
                 if a is not None and getattr(a, "rules", None) is not None:
                     info["rules_known"] = len(a.rules.succ)
+                    info["first_plan"] = first_plan
                 episodes.write(json.dumps(dict(lesson=L["name"], goal=goal, success=results[-1], steps=info["steps"],
-                                               rules=info.get("rules_known"),
+                                               rules=info.get("rules_known"), first_plan=info.get("first_plan"),
                                                reward=total, eye_on_goal=round(on / vis, 2) if vis else None,
                                                inventory=info.get("inventory"),
                                                minutes=round((time.perf_counter() - t0) / 60, 1),

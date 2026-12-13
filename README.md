@@ -204,6 +204,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 131. [Crafting sandbox and rules](notes/138-crafting-sandbox-and-rules.md): rules of action learned in play and a plan backward from the goal; most of the crafting tree in 15 episodes of play and 28 of goals (20 minutes)
 132. [Where the time goes](notes/139-where-the-time-goes.md): a timer; fixed game waits removed and the brain's sleep sampling on the GPU (17 s → 1.8 s, identical result): 1.10 → 0.72 s a step
 133. [Learning the crafting tree](notes/140-learning-the-crafting-tree.md): clean facts (from the server, once the room has settled), exploring with what is at hand, gathering variety: 39/57 goals, every goal with a correct rule made each time
+134. [What tools are for](notes/141-what-tools-are-for.md): mining rules by outcome (stone and coal need a pickaxe, iron a stone one) and a raw-iron chain planned from a wooden pickaxe, 10/10
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
