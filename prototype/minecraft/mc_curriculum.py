@@ -128,7 +128,20 @@ GAPS = [
          furnace="near|held", max_steps=30, cap=300, each=2),
     dict(TOOLS[5], name="everything around, mixed kits (again)"),
 ]
-_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
+# finding raw materials farther away (note 143): out of reach, seen and walked to; the right pickaxe in hand
+PICKS_HELD = [{"stone_pickaxe": 1}, {"stone_pickaxe": 1, "wooden_pickaxe": 1}]
+def _find(name, goals, scatter, ahead=False, each=6, max_steps=40):
+    # no table or furnace standing: walking up to a resource beyond one of them bumped into it for a whole episode
+    return dict(name=name, kind="sandbox", goal="*tree", goals=goals, scatter=scatter, ahead=ahead, kits=PICKS_HELD,
+                table="", furnace="", max_steps=max_steps, cap=300, each=each)
+FIND = [
+    _find("stone straight ahead, out of reach", ("cobblestone",), ("stone",), ahead=True),
+    _find("stone anywhere, out of reach", ("cobblestone",), ("stone",)),
+    _find("one resource anywhere", ("coal", "raw_iron", "oak_log"), None, each=4),
+    _find("all four scattered", ("cobblestone", "coal", "raw_iron", "oak_log"), ("oak_log", "stone", "coal_ore", "iron_ore"),
+          each=5),
+]
+_SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
@@ -182,6 +195,9 @@ def main():
         if os.environ.get("RULE_SEARCH") == "1":   # the search step for "a kind of block in front" (note 141)
             from mc_craft import ACTIONS as _A
             os.environ["RULE_SEARCH_ACTION"] = str(_A.index("turn left"))
+            os.environ["RULE_SCAN_ACTIONS"] = f"{_A.index('turn left')},{_A.index('turn right')}"
+            os.environ["RULE_APPROACH_ACTION"] = str(_A.index("forward"))
+            os.environ["RULE_MOVE_ACTIONS"] = f"{_A.index('forward')},{_A.index('jump forward')}"
     else:
         from mc_world import MinecraftWorld, GOALS, TARGETS
     from server import Server
@@ -235,7 +251,11 @@ def main():
             while len(results) < min(len(order) if order else L["cap"], int(os.environ.get("MC_CAP", "1000000"))):
                 goal = (order[len(results)] if order else str(rng.choice(TARGETS)) if L["goal"] in ("*", "*tree")
                         else L["goal"])
-                g.set_lesson(**{k: v for k, v in L.items() if k not in ("name", "cap", "goal", "goals")}, goal=goal)
+                Le = L
+                if "scatter" in L and L["scatter"] is None:   # one resource: the one the goal comes from (each episode)
+                    Le = dict(L, scatter=({"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore",
+                                           "oak_log": "oak_log"}[goal],))
+                g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goal", "goals")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
                 first_plan = None

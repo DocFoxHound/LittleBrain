@@ -44,7 +44,7 @@ class CraftWorld(MinecraftWorld):
 
     def set_lesson(self, **lesson):
         self.lesson = {**dict(kind="sandbox", goal="none", max_steps=30, start=None, table="near", furnace="near",
-                              around=None, kits=None), **lesson}
+                              around=None, kits=None, scatter=None, ahead=False), **lesson}
 
     def _cmd(self, cmd):
         """A server command without the fixed wait (note 139): `self.server.sync()` waits for a batch."""
@@ -75,6 +75,21 @@ class CraftWorld(MinecraftWorld):
             for (dx, dz), kind in zip(SIDES.values(), kinds):
                 self._cmd(f"fill {dx} {GROUND_Y} {dz} {dx} {GROUND_Y + 2} {dz} minecraft:{kind}")
                 expect.update({(dx, GROUND_Y + j, dz): kind for j in range(3)})
+        if L.get("scatter"):
+            # each kind as a column of 3, 4-7 blocks away (note 143): out of reach, to be seen and walked to; with
+            # `ahead`, the first one within 20 degrees of where the bot faces
+            taken = []
+            for i, kind in enumerate(L["scatter"]):
+                for _ in range(50):
+                    ang = (math.radians(face + self.rng.uniform(-20, 20)) if (L.get("ahead") and i == 0)
+                           else self.rng.uniform(0, 2 * math.pi))
+                    d = self.rng.uniform(4.0, 7.0)
+                    p = (int(math.floor(0.5 - d * math.sin(ang))), int(math.floor(0.5 + d * math.cos(ang))))
+                    if all(abs(p[0] - q[0]) + abs(p[1] - q[1]) >= 3 for q in taken) and max(abs(p[0]), abs(p[1])) <= 7:
+                        break
+                taken.append(p)
+                self._cmd(f"fill {p[0]} {GROUND_Y} {p[1]} {p[0]} {GROUND_Y + 2} {p[1]} minecraft:{kind}")
+                expect.update({(p[0], GROUND_Y + j, p[1]): kind for j in range(3)})
         # a table and a furnace standing nearby (on the diagonals, out of the way of what is around), carried, or absent
         for block, where, (dx, dz) in (("crafting_table", L.get("table"), (2, 2)), ("furnace", L.get("furnace"), (-2, 2))):
             where = self.rng.choice(where.split("|")) if where else None
@@ -154,10 +169,14 @@ class CraftWorld(MinecraftWorld):
         # stone pickaxe" is then one need (any of several tools could not be)
         f["pickaxe_tier"] = max([3 - i for i, k in enumerate(PICKS) if inv.get(k, 0) > 0] or [0])
         f["axe_tier"] = max([3 - i for i, k in enumerate(AXES) if inv.get(k, 0) > 0] or [0])
-        if self.lesson.get("around"):   # what is in front within reach (note 141)
+        if self.lesson.get("around") or self.lesson.get("scatter"):   # what is in front within reach (note 141)
             ahead = self._ahead(st, FRONT_KINDS)
             for k in FRONT_KINDS:
                 f["front_" + k] = int(ahead is not None and ahead[1] == k)
+        if self.lesson.get("scatter"):
+            # what is seen straight ahead, up to 12 blocks (note 143): a clean stand-in for recognising it by sight
+            for k in FRONT_KINDS:
+                f["seen_" + k] = int(self._ahead(st, (k,), reach=12.0, half_angle=25.0) is not None)
         return f
 
     def _obs(self, st, first=False, motion=None):
