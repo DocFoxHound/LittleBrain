@@ -212,6 +212,14 @@ class RuleModel:
 
     def _apply_for(self, facts, a, item):
         out = dict(facts)
+        import os
+        scan = {int(x) for x in os.environ.get("RULE_SCAN_ACTIONS", "").split(",") if x}
+        if int(a) in scan and os.environ.get("RULE_TURN_FORGETS") == "1":
+            # a turn changes what is in front: what was in view or in reach is no longer known to be (note 150: a plan
+            # turned away from the trench edge "to clear the way" and still expected the stone in view)
+            for k in list(out):
+                if k.startswith(("front_", "seen_", "path_")) and k != item:
+                    out[k] = 0
         for k, d in (self.effect_for(a, item) or {}).items():
             out[k] = max(0, out.get(k, 0) + d)
             if k.endswith("_near") or k.startswith("front_"):

@@ -763,15 +763,37 @@ class BrainAgent:
                         new = {k for k, d in self.rules.effect(a_).items() if d > 0 and k not in have}
                         bonus[a_] += variety * len(new)
             goal_act = (getattr(self, "goal_actions", None) or {}).get(obs.body.get("goal"))
+            for fact, act_ in (getattr(self, "situation_actions", None) or {}).items():
+                # instincts tied to a situation (note 150): at a drop with blocks in hand, a pull toward placing one
+                # (the owner's "crouch to the edge"); only while exploring, never over a plan
+                if not plan and self.rule_facts.get(fact, 0) and act_ < self.n:
+                    bonus[act_] += float(os.environ.get("RULE_GOAL_TRY", "0"))
             if not plan and goal_act is not None and goal_act < self.n:
                 # no plan for the goal: try the action that makes that very thing (note 142; an untried recipe is
                 # then found where its ingredients are at hand)
                 bonus[goal_act] += float(os.environ.get("RULE_GOAL_TRY", "0"))
             # frustration (note 145): the plan's step did nothing twice in a row here: explore instead this time
-            same_step = plan and getattr(self, "_plan_last", None) == (plan[0], tuple(sorted(self.rule_facts.items())))
+            scan_ = {int(x) for x in os.environ.get("RULE_SCAN_ACTIONS", "").split(",") if x}
+            # (not for turning to look: a scan is meant to repeat with nothing changing until the thing comes into view;
+            # frustration there had the brain wander off crafting; note 150)
+            same_step = (plan and plan[0] not in scan_
+                         and getattr(self, "_plan_last", None) == (plan[0], tuple(sorted(self.rule_facts.items()))))
             self._plan_fails = (getattr(self, "_plan_fails", 0) + 1) if same_step else 0
             self._plan_last = (plan[0], tuple(sorted(self.rule_facts.items()))) if plan else None
             if plan and self._plan_fails >= int(os.environ.get("RULE_FRUSTRATION", "1000000")):
+                plan = None
+            # frustration with a whole plan (note 150): the same plan proposed again and again without reaching the
+            # goal (its first step changing things each time, so the step-wise frustration never came): explore for
+            # a couple of steps
+            hist = getattr(self, "_plan_hist", [])
+            hist = (hist + [tuple(plan) if plan else None])[-8:]
+            self._plan_hist = hist
+            if (plan and os.environ.get("RULE_PLAN_FRUSTRATION") == "1" and hist.count(tuple(plan)) >= 4
+                    and getattr(self, "_explore_left", 0) <= 0):
+                self._explore_left = 2
+                self._plan_hist = []
+            if getattr(self, "_explore_left", 0) > 0:
+                self._explore_left -= 1
                 plan = None
             if plan:
                 bonus = bonus * 0.0

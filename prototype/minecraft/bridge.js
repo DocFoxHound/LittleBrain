@@ -162,6 +162,10 @@ async function handle (m) {
     await bot.look(bot.entity.yaw, 0, true)
     return { up: Math.floor(bot.entity.position.y + 0.01) > y0 }
   }
+  if (m.cmd === 'look_dir') {   // face along a direction on the ground (note 150)
+    await bot.look(Math.atan2(-m.dx, -m.dz), 0, true)
+    return { looked: true }
+  }
   if (m.cmd === 'place_against') {   // a block against a face of another (bridging over a drop; note 148)
     const it = bot.inventory.items().find(i => i.name === m.item)
     if (!it) return { placed: false, why: 'none held' }

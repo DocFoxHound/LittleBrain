@@ -192,7 +192,19 @@ NAV = [
     _nav("around a wall, again", "cobblestone", terrain="wall", kits=[{"stone_pickaxe": 1}], max_steps=40),
 ]
 # bridging (note 148): a trench three wide, junk blocks in hand: crouch to the edge, place against the block underfoot
+def _demo_bridge(f):
+    """A demonstrator's bridging (note 150): mine what is in reach, place a block at a drop, else walk forward."""
+    if f.get("front_stone"):
+        return "mine"
+    if f.get("drop_ahead") and f.get("blocks_carried", 0) > 0:
+        return "place block"
+    return "forward"
+
+
+DEMOS = {"bridge": _demo_bridge}
 BRIDGE = [
+    dict(_terrain("watching bridging over a wide trench", "wide_trench", each=4, max_steps=20), demo="bridge"),
+    dict(_terrain("at the edge of a wide trench, junk blocks in hand", "wide_trench", each=8, max_steps=30), at_ledge=True),
     _terrain("a wide trench, junk blocks in hand", "wide_trench", each=8, max_steps=30),
     _terrain("a step, a trench or a wide trench", "step|trench|wide_trench", each=9, max_steps=30),
 ]
@@ -292,6 +304,8 @@ def main():
                            ("iron_ingot", "smelt"), ("elevation", "jump forward")):   # wanting up: jump (note 146)
             if act_ in g.action_names:
                 a.goal_actions[want] = g.action_names.index(act_)
+        if "place block" in g.action_names:   # an edge instinct (note 150)
+            a.situation_actions = {"edge_with_blocks": g.action_names.index("place block")}
     timer = None
     if os.environ.get("MC_TIMING") == "1":
         timer = Timer()
@@ -325,13 +339,18 @@ def main():
                 if "scatter" in L and L["scatter"] is None:   # one resource: the one the goal comes from (each episode)
                     Le = dict(L, scatter=({"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore",
                                            "oak_log": "oak_log"}[goal],))
-                g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goal", "goals")}, goal=goal)
+                g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goal", "goals", "demo")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
                 first_plan = None
                 while True:
                     gx = g.goal_screen_x(g.last)
                     act = int(rng.integers(g.n_actions)) if rand else a.begin_turn(obs)
+                    if L.get("demo") and a is not None:
+                        # learning by watching (note 150): a demonstrator's action is taken; the brain sees it and its
+                        # outcome as if it had acted (its rules and habits learn from it)
+                        act = g.action_names.index(DEMOS[L["demo"]](obs.body["state"]))
+                        a.pending = (act, a.pending[1])
                     if gx is not None and not rand:
                         vis += 1
                         at = getattr(a, "attended", None)

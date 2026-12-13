@@ -213,6 +213,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 140. [Navigation and finer movement](notes/147-navigation-and-finer-movement.md): a memory of places, a sense of route, strafing: round a wall 6/6, turned away 7-8/8; junk blocks for building
 141. [Bridging](notes/148-bridging.md): crouch to the edge and place against the block underfoot: works as a motor program; not yet discovered by the brain (falls in first)
 142. [Learned recognition](notes/149-learned-recognition.md): a readout of the eye's signals, taught in a looking phase, replaces the clean seen-ahead sense: finding still 6/6, 5/6, 12/12, 15/20
+143. [Regression fixed; bridging by watching](notes/150-regression-fixed-bridging-by-watching.md): scans exempt from frustration (finding back to 6/6, 6/6, 12/12, 20/20); learning by watching a demonstrator: bridging 6/8 at the edge
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

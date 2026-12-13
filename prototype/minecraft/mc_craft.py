@@ -175,8 +175,9 @@ class CraftWorld(MinecraftWorld):
         self.fuel_left = 0   # what the furnace can still smelt with the fuel already in it
         self.steps = 0
         if L.get("terrain"):   # placed after the terrain is built (a pit: inside it; `at_ledge`: at its face)
-            sx_ = 0.5 + (round(-math.sin(math.radians(face))) * 1.7 if L.get("at_ledge") else 0)
-            sz_ = 0.5 + (round(math.cos(math.radians(face))) * 1.7 if L.get("at_ledge") else 0)
+            off_ = 1.0 if kind == "wide_trench" else 1.7   # (a trench starts a cell nearer: one cell from its edge)
+            sx_ = 0.5 + (round(-math.sin(math.radians(face))) * off_ if L.get("at_ledge") else 0)
+            sz_ = 0.5 + (round(math.cos(math.radians(face))) * off_ if L.get("at_ledge") else 0)
             self._cmd(f"tp {self.name} {sx_:.2f} {self.spawn_y} {sz_:.2f} {face:.1f} 0")
         self.server.sync()
         st = self._settled(quiet=True)   # the room's changes all arrived before its snapshot (note 140)
@@ -324,7 +325,15 @@ class CraftWorld(MinecraftWorld):
         block, room above), a wall (two high), a drop (no ground). Clean facts, like the other senses."""
         yaw = st["yaw"]
         fx, fz = -math.sin(yaw), -math.cos(yaw)
-        x, z = int(math.floor(st["pos"][0] + 1.0 * fx)), int(math.floor(st["pos"][2] + 1.0 * fz))
+        # the first cell the facing direction enters after leaving the bot's own cell (note 150: 1.0 ahead of the
+        # position skipped a cell when the bot stood at an edge, so a block placed there was never seen to clear the way)
+        own = (int(math.floor(st["pos"][0])), int(math.floor(st["pos"][2])))
+        x, z = own
+        for i in range(1, 30):
+            c = (int(math.floor(st["pos"][0] + 0.05 * i * fx)), int(math.floor(st["pos"][2] + 0.05 * i * fz)))
+            if c != own:
+                x, z = c
+                break
         y = int(math.floor(st["pos"][1] + 0.01))
         solid = lambda yy: self.world.name_at(x, yy, z) not in ("air", None, "short_grass", "tall_grass")
         foot, head, above, floor = solid(y), solid(y + 1), solid(y + 2), solid(y - 1)
@@ -359,6 +368,7 @@ class CraftWorld(MinecraftWorld):
         f["food_level"] = int(st.get("food", 20))
         f["food_carried"] = sum(f.get(k, 0) for k in FOODS)   # any food, as one need for eating (note 144)
         f["blocks_carried"] = sum(f.get(k, 0) for k in BUILD)   # any junk block, as one need for building (note 147)
+        f["edge_with_blocks"] = int(f["blocks_carried"] > 0 and self.ground_ahead(st).get("drop_ahead", 0))
         f["hungry"] = int(f["food_level"] < 20)   # eating only works when not full: else "not cooked" took the blame
         f["sword_tier"] = max([3 - i for i, k in enumerate(SWORDS) if inv.get(k, 0) > 0] or [0])
         if self.lesson.get("animals"):   # an animal within reach ahead, and seen ahead (note 144)
@@ -441,7 +451,13 @@ class CraftWorld(MinecraftWorld):
                 # block underfoot), where the side of that block is in view and reach, and place a block against it
                 # to make the floor ahead
                 bx, bz = int(math.floor(before["pos"][0])), int(math.floor(before["pos"][2]))
-                fx_, fz_ = x - bx, z - bz
+                # square up to the nearest axis first, as a player would (facing diagonally after 45-degree turns, the
+                # cell ahead was a corner away and every placing failed; note 150)
+                sx_, sz_ = -math.sin(before["yaw"]), -math.cos(before["yaw"])
+                fx_, fz_ = (int(round(math.copysign(1, sx_))), 0) if abs(sx_) >= abs(sz_) else (0, int(round(math.copysign(1, sz_))))
+                x, z = bx + fx_, bz + fz_
+                self.bot.call("act", ms=50, turn=0.0, pitch=0.0)
+                self.bot.call("look_dir", dx=fx_, dz=fz_)
                 if abs(fx_) + abs(fz_) == 1:
                     for _ in range(6):
                         p_ = self.bot.state()["pos"]
