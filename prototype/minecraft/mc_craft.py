@@ -191,7 +191,7 @@ class CraftWorld(MinecraftWorld):
         self.view.set_world(self.world.as_grid(), ground_y=GROUND_Y)
         self.last, self.goal_pos = st, None
         self.memory = {}
-        if L.get("memory"):
+        if L.get("memory") or os.environ.get("MC_ROUTES") == "1":
             self.remember(st)   # what is seen at the start is remembered
             if L.get("turn_away"):   # then the bot is turned away (note 147)
                 self._cmd(f"tp {self.name} ~ ~ ~ {face + 180:.1f} 0")
@@ -385,10 +385,10 @@ class CraftWorld(MinecraftWorld):
             ahead = self._ahead(st, FRONT_KINDS)
             for k in FRONT_KINDS:
                 f["front_" + k] = int(ahead is not None and ahead[1] == k)
-        if self.lesson.get("memory"):
+        if self.lesson.get("memory") or os.environ.get("MC_ROUTES") == "1":   # (with routes: in every lesson, note 154)
             f.update(self.remember(st))
         if (self.lesson.get("terrain") or self.lesson.get("memory") or self.lesson.get("scatter")
-                or self.lesson.get("animals")):   # the ground ahead wherever the bot walks (note 147: missing, a walk
+                or self.lesson.get("animals") or self.lesson.get("around")):   # the ground ahead wherever the bot walks (note 147: missing, a walk
             f.update(self.ground_ahead(st))     # learned to need a clear way looked blocked)
             f["elevation"] = max(0, int(math.floor(st["pos"][1] + 0.01)) - GROUND_Y)   # blocks above the ground (note 146)
         if self.lesson.get("scatter") or self.lesson.get("terrain"):

@@ -217,6 +217,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 144. [Ground from vision](notes/151-ground-from-vision.md): the ground ahead learned from vision (right 92-100% in play); in reach not yet; seen-ahead recognition does not carry over to new scenes
 145. [The Minecraft plan](notes/152-minecraft-master-plan.md): the plan of record: end goals, phases A-H with objectives, steps and gates, a track for correcting the brain itself (process, backlog, log), a skill suite, and a cooperation track
 146. [Varied memory; seeing in new scenes](notes/153-varied-memory-and-seeing-in-new-scenes.md): junk need after bridging traced to a recent-only memory; varied memory and a mine link (not yet enough for that brain); seen-ahead retrained on terrain (stone 0.24 to 0.76)
+147. [Phase A, the first full run](notes/154-phase-a-first-run.md): one curriculum run from the brain before crafting; junk need gone; walking lessons need a second go; routes by the innate orienting turn (turned away 1/8 to 8/8)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

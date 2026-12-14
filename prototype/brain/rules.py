@@ -275,7 +275,10 @@ class RuleModel:
             # seen ahead), and seeing it by the search (turn and look)
             pass
         elif search is not None and (item.startswith(("front_", "seen_"))
-                                     or (item.startswith("path_") and not self._producers(item))):
+                                     or item.startswith("path_")):
+            # (a route too: turning toward where the way goes is the innate orienting turn, and with nothing seen or
+            # remembered, a look round; the learned turns for routes carried junk needs, a crafting table's route
+            # among them, and failed a route behind; note 154)
             # (a route too when nothing is learned for it, note 148: before the learned turns, it undid walls)
             # getting a kind of block in front is a search, not a rule (what a turn brings into view depends on the
             # layout; its learned "needs" were junk): turn and look, re-planning each step (note 141); a stand-in

@@ -85,6 +85,7 @@ a list of known weaknesses (the backlog), and a log.
 | date | # | symptom | diagnosis | change (flag) | evidence | decision |
 |---|---|---|---|---|---|---|
 | 2026-12-14 | C1 | mining stone "needs 4 blocks carried" after bridging | the last 20 examples all from bridging, dirt in hand | varied memory (`RULE_DIVERSE`: drop the most redundant example); a mine link | note 153: works on toy data; this brain gathered too few counter-examples (2 of 22) | opt-in; next: Phase A from the start with it on, and C1's necessity test |
+| 2026-12-14 | C6 | out-of-view finding and navigation down in the Phase A run | no look round with no route known; learned route turns with junk needs | routes always by the innate orienting turn (planner) | note 154: turned away 1/8 to 8/8, stone anywhere 1/6 to 4-6/6 | kept (under the search flag) |
 | | | | | | | |
 
 ### 3.4 Correction reviews (at every gate)
