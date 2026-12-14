@@ -215,6 +215,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 142. [Learned recognition](notes/149-learned-recognition.md): a readout of the eye's signals, taught in a looking phase, replaces the clean seen-ahead sense: finding still 6/6, 5/6, 12/12, 15/20
 143. [Regression fixed; bridging by watching](notes/150-regression-fixed-bridging-by-watching.md): scans exempt from frustration (finding back to 6/6, 6/6, 12/12, 20/20); learning by watching a demonstrator: bridging 6/8 at the edge
 144. [Ground from vision](notes/151-ground-from-vision.md): the ground ahead learned from vision (right 92-100% in play); in reach not yet; seen-ahead recognition does not carry over to new scenes
+145. [The Minecraft plan](notes/152-minecraft-master-plan.md): the plan of record: end goals, phases A-H with objectives, steps and gates, a track for correcting the brain itself (process, backlog, log), a skill suite, and a cooperation track
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
