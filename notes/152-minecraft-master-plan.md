@@ -84,7 +84,7 @@ a list of known weaknesses (the backlog), and a log.
 
 | date | # | symptom | diagnosis | change (flag) | evidence | decision |
 |---|---|---|---|---|---|---|
-| 2026-12-14 | C1 | mining stone "needs 4 blocks carried" after bridging | the last 20 examples all from bridging, dirt in hand | varied memory (`RULE_DIVERSE`) | (note 153) | opt-in |
+| 2026-12-14 | C1 | mining stone "needs 4 blocks carried" after bridging | the last 20 examples all from bridging, dirt in hand | varied memory (`RULE_DIVERSE`: drop the most redundant example); a mine link | note 153: works on toy data; this brain gathered too few counter-examples (2 of 22) | opt-in; next: Phase A from the start with it on, and C1's necessity test |
 | | | | | | | |
 
 ### 3.4 Correction reviews (at every gate)

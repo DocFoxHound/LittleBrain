@@ -63,7 +63,22 @@ class RuleModel:
             mine = kind(change)
             same = [i for i, (_, c) in enumerate(self.succ[a]) if kind(c) == mine]
             if len(same) > KEEP:
-                del self.succ[a][same[0]]
+                import os
+                if os.environ.get("RULE_DIVERSE", "0") == "1":
+                    # a varied memory (note 152): drop the example most like the new one, not the oldest, so examples
+                    # from other situations survive (the last 20 cobblestones all came from bridging, with dirt in
+                    # hand, and "4 blocks carried" became a need for mining stone)
+                    def alike(b1, b2):
+                        keys = set(b1) | set(b2)
+                        return sum(b1.get(k, 0) == b2.get(k, 0) for k in keys) / max(1, len(keys))
+                    # the most redundant example goes: the one with the closest twin among the others (dropping the
+                    # one most like the new example let each new rare example replace the last; note 153)
+                    def twin(i):
+                        return max(alike(self.succ[a][i][0], self.succ[a][j_][0]) for j_ in same if j_ != i)
+                    j = max(same, key=twin)
+                    del self.succ[a][j]
+                else:
+                    del self.succ[a][same[0]]
             ex = self.extra.get(a, {})
             for k in [k for k, v in ex.items() if before.get(k, 0) < v]:
                 del ex[k]   # a success without it: not needed

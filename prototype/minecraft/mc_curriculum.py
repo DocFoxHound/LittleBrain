@@ -301,7 +301,9 @@ def main():
         # innate links between a need and an action (note 144): hungry, eat; wanting meat, attack; wanting it
         # cooked (or iron), smelt
         for want, act_ in (("food_level", "eat"), ("porkchop", "attack"), ("cooked_porkchop", "smelt"),
-                           ("iron_ingot", "smelt"), ("elevation", "jump forward")):   # wanting up: jump (note 146)
+                           ("iron_ingot", "smelt"), ("elevation", "jump forward"),   # wanting up: jump (note 146)
+                           ("cobblestone", "mine"), ("coal", "mine"), ("raw_iron", "mine"), ("oak_log", "mine")):
+            # (wanting a raw material: mine, note 153: with no plan, a junk need could never be tested)
             if act_ in g.action_names:
                 a.goal_actions[want] = g.action_names.index(act_)
         if "place block" in g.action_names:   # an edge instinct (note 150)
