@@ -790,7 +790,9 @@ class BrainAgent:
                          and getattr(self, "_plan_last", None) == (plan[0], tuple(sorted(self.rule_facts.items()))))
             self._plan_fails = (getattr(self, "_plan_fails", 0) + 1) if same_step else 0
             self._plan_last = (plan[0], tuple(sorted(self.rule_facts.items()))) if plan else None
+            stuck = None
             if plan and self._plan_fails >= int(os.environ.get("RULE_FRUSTRATION", "1000000")):
+                stuck = plan
                 plan = None
             # frustration with a whole plan (note 150): the same plan proposed again and again without reaching the
             # goal (its first step changing things each time, so the step-wise frustration never came): explore for
@@ -802,9 +804,26 @@ class BrainAgent:
                     and getattr(self, "_explore_left", 0) <= 0):
                 self._explore_left = 2
                 self._plan_hist = []
+                self._stuck_plan = plan
             if getattr(self, "_explore_left", 0) > 0:
                 self._explore_left -= 1
+                stuck = stuck or getattr(self, "_stuck_plan", None)
                 plan = None
+            if stuck and os.environ.get("RULE_EXPLORE_NEEDS") == "1":
+                # exploring when stuck (note 157): try other ways to what the stuck plan's steps need, not whatever
+                # brings something new (it crafted torches and shovels with the stone on its right)
+                wanted = set()
+                for s_ in stuck:
+                    for k, v in (self.rules.needs(s_) or {}).items():
+                        if self.rule_facts.get(k, 0) < v:
+                            wanted.add(k)
+                pull = np.zeros_like(bonus)
+                for k in wanted:
+                    for a_ in self.rules._producers(k):
+                        if a_ < self.n and a_ != stuck[0]:
+                            pull[a_] = float(os.environ.get("RULE_GOAL_TRY", "0.5"))
+                if pull.any():
+                    bonus = pull
             if plan:
                 bonus = bonus * 0.0
                 bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))

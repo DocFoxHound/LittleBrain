@@ -220,6 +220,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 147. [Phase A, the first full run](notes/154-phase-a-first-run.md): one curriculum run from the brain before crafting; junk need gone; walking lessons need a second go; routes by the innate orienting turn (turned away 1/8 to 8/8)
 148. [Reading effects and needs](notes/155-reading-effects-and-needs.md): side effects read as needs (crafting "needed" a route); effects read change by change; a second chance for noisy place needs; ledge 0/8 to 6/8, bridging 0/8 to 5/8
 149. [Phase A, the third run; same-kind needs](notes/156-phase-a-third-run-same-kind.md): finding broke on the second pass from "needs the route to an oak log"; place needs only from the same kind of thing
+150. [The skill suite; the limit of fact planning](notes/157-skill-suite-and-the-limit-of-fact-planning.md): suite runner; 4th run best so far but 3/11 skills; cheapest-plan search helps finding, breaks building: the planner needs space (C5)
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

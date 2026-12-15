@@ -213,6 +213,16 @@ for _L in BRIDGE:
 _SETS = {"sandbox": SANDBOX, "tools": TOOLS, "gaps": GAPS, "find": FIND, "food": FOOD, "terrain": TERRAIN, "climb": CLIMB,
          "nav": NAV, "bridge": BRIDGE, "tree": TREE_BACKWARD, "stone": STONE_BACKWARD, "refresh": [dict(TREE_BACKWARD[0], name="pickaxe: 3 logs (refresh)")],   # one- and two-step crafting, then the pickaxe backwards:
          "pickaxe": [L for L in LESSONS if L["name"] in ("craft planks", "craft sticks")] + PICKAXE_BACKWARD}
+# The skill suite (note 152 section 10, note 157): one lesson per skill, each with its pass mark, played with learning off
+# (MC_LEARN=0) to check a brain keeps every skill; `skill_suite.py` runs it and writes the table.
+SUITE_MARKS = [("the crafting tree from raw materials", 0.9), ("every recipe, ingredients at hand", 0.95),
+               ("everything around, mixed kits", 0.9), ("all four scattered", 0.9),
+               ("hungry, two pigs walking about", 0.8), ("a step in the way", 0.9), ("starting in a pit", 0.9),
+               ("a trench in the way", 0.7), ("flat ground, blocks in hand: up two", 0.9), ("around a wall", 0.8),
+               ("a wide trench, junk blocks in hand", 0.7)]
+_ALL = [L for s in (SANDBOX, TOOLS, GAPS, FIND, FOOD, TERRAIN, CLIMB, NAV, BRIDGE) for L in s]
+SUITE = [dict(next(L for L in _ALL if L["name"] == n), mark=m) for n, m in SUITE_MARKS]
+_SETS["suite"] = SUITE
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]
 MASTERED, WINDOW = 0.7, 20
@@ -294,7 +304,7 @@ def main():
     if not rand:
         from run_signal_game import Brain, BrainAgent
         b = Brain.load(brain_path, quiet=True)
-        a = BrainAgent(b, g.n_actions, seed=seed, learn=True)
+        a = BrainAgent(b, g.n_actions, seed=seed, learn=os.environ.get("MC_LEARN", "1") == "1")
         a.goal_names = list(GOALS)
         a.orient_actions = (g.action_names.index("turn left"), g.action_names.index("turn right"))
         a.goal_actions = {n[len("craft "):]: i for i, n in enumerate(g.action_names) if n.startswith("craft ")}
@@ -341,7 +351,7 @@ def main():
                 if "scatter" in L and L["scatter"] is None:   # one resource: the one the goal comes from (each episode)
                     Le = dict(L, scatter=({"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore",
                                            "oak_log": "oak_log"}[goal],))
-                g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goal", "goals", "demo")}, goal=goal)
+                g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goal", "goals", "demo", "mark")}, goal=goal)
                 obs = g.reset()
                 on, vis, total, info = 0, 0, 0.0, {}
                 first_plan = None
@@ -402,7 +412,7 @@ def main():
             lessons.write(json.dumps(summary) + "\n")
             lessons.flush()
             print(json.dumps(summary), flush=True)
-            if b is not None:
+            if b is not None and os.environ.get("MC_LEARN", "1") == "1":
                 b.save(str(out / "curriculum.brain"))
             if not summary["mastered"] and not L.get("play") and os.environ.get("MC_STOP_ON_FAIL", "1") == "1":
                 print("stopping: each lesson builds on the one before (MC_STOP_ON_FAIL=0 goes on)", flush=True)

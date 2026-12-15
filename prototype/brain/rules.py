@@ -22,6 +22,17 @@ import numpy as np
 KEEP = 20   # successes and failures remembered per action
 
 
+class _Plan(list):
+    """A plan with its cost (note 157): steps, each 1 plus twice how often it failed among the tries that met its needs."""
+    cost = 0.0
+
+
+def _with_cost(steps, cost):
+    p = _Plan(steps)
+    p.cost = cost
+    return p
+
+
 class RuleModel:
     def __init__(self, n_actions):
         self.k = int(n_actions)
@@ -433,6 +444,11 @@ class RuleModel:
             tr = [(b, c) for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
             ok = sum(c.get(item, 0) > 0 for _, c in tr)
             return miss + 2.0 * (1.0 - ok / max(1, len(tr)))
+        def unrel(a):
+            nd = needs(a) or {}
+            tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
+            return 1.0 - sum(c.get(item, 0) > 0 for c in tr) / max(1, len(tr))
+        whole = oc and os.environ.get("RULE_PLAN_COST") == "1"
         if oc and len(options) > 1:
             # a way of making something must have worked at least twice, or half the times its needs were met (note
             # 147: one cobblestone that came during a sneak, a late pickup, made "sneak forward" a cheap way to get it)
@@ -442,10 +458,12 @@ class RuleModel:
                 ok = sum(c.get(item, 0) > 0 for c in tr)
                 return ok >= 2 or (tr and ok / len(tr) >= 0.5)
             kept = [a for a in options if trusted(a)]
-            options = kept or options
+            options = kept if whole else (kept or options)   # (with whole-plan costs, no untrusted fallback: note 157)
         options.sort(key=cost)
+        best = None
         for a in options:
             plan, f, ok = [], dict(facts), True
+            pc = 0.0
             for _ in range(20):
                 if f.get(item, 0) >= n:
                     break
@@ -461,6 +479,7 @@ class RuleModel:
                         if sub is None:
                             ok = False
                             break
+                        pc += getattr(sub[0], "cost", len(sub[0]))
                         plan, f = plan + sub[0], sub[1]
                     if not ok:
                         break
@@ -469,6 +488,14 @@ class RuleModel:
                     break
                 f = apply(f, a)
                 plan.append(a)
+                pc += 1.0 / max(0.05, 1.0 - unrel(a))   # the expected number of tries (note 157)
             if ok and f.get(item, 0) >= n:
-                return plan, f
+                if not whole:
+                    return plan, f
+                # the cheapest whole plan, not the first that works (note 157: "sneak forward until a step appears,
+                # turn, jump" beat "turn, walk up": the jump was reliable, the sneak that was to make its step was not)
+                if best is None or pc < best[0]:
+                    best = (pc, plan, f)
+        if best is not None:
+            return _with_cost(best[1], best[0]), best[2]
         return None
