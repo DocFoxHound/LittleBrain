@@ -122,7 +122,18 @@ class RuleModel:
                 if lacking:
                     self.extra.setdefault(a, {}).update(lacking)
             self.fail.setdefault(a, []).append(before)
-            self.fail[a] = self.fail[a][-3 * KEEP:]
+            import os
+            if os.environ.get("RULE_DIVERSE", "0") == "1" and len(self.fail[a]) > 3 * KEEP:
+                # a varied memory of failures too (note 159): the oldest of the most common kind (by what was carried)
+                # goes, so a rare test survives (crafting with the planks and sticks but no table, which failed, was
+                # pushed out by crafting tries that lacked ingredients, and the table never became a need)
+                sig = lambda b: frozenset(k for k, v in b.items() if v > 0 and not k.startswith(SPATIAL))
+                groups = Counter(sig(b) for b in self.fail[a])
+                big = max(groups.values())
+                j = next(i for i, b in enumerate(self.fail[a]) if groups[sig(b)] == big)
+                del self.fail[a][j]
+            else:
+                self.fail[a] = self.fail[a][-3 * KEEP:]
 
     def effect(self, a):
         s = self.succ.get(int(a))
@@ -299,7 +310,44 @@ class RuleModel:
             if sum(lacks(b, best) for b in open_) == 0:
                 break
             need[best] = always.pop(best)
-        if os.environ.get("RULE_EFFECT") == "common" and item.startswith(SPATIAL) and not item.startswith(KINDED):
+        acts_on_front = os.environ.get("RULE_EFFECT") == "common" and any(k.startswith("front_") for k in need)
+        if os.environ.get("RULE_PLACE_INSURE") == "1" and not item.startswith(SPATIAL) and len(hits) >= 5 \
+                and not acts_on_front:
+            # (opt-in on its own, note 159: it cannot tell a table needed from a furnace always beside it)
+            # untested, but always there, and something it can bring about (note 159): every iron shovel crafted had a
+            # table near; it was never tried without one, so no failure showed the need, and with the table held, not
+            # placed, the plan never placed it. Cheap insurance: a place flag present in every success, never absent
+            # in any try, with a trusted way of making it
+            for k in set.intersection(*[set(b) for b in hits]):
+                if (k in need or not k.startswith(SPATIAL) or k.startswith(KINDED)
+                        or not all(b.get(k, 0) == 1 for b in hits)
+                        or any(b.get(k, 0) < 1 for b, _ in tries
+                               if k in b and all(b.get(q, 0) >= v for q, v in need.items()))):
+                    # (a try without it tests it only if it had the rest: tries lacking the sticks too did not)
+                    continue
+                if any(self.needs_for(p_, k) is not None and sum(c.get(k, 0) > 0 for _, c in self._tries(p_)) >= 2
+                       for p_ in self._producers(k)):
+                    need[k] = 1
+        if os.environ.get("RULE_EFFECT") == "common" and len(hits) >= 3:
+            # a tool tier never tested below what every success had (note 159: every raw iron came with a stone
+            # pickaxe; no try with a wooden one and the ore in front was kept, so mining iron "needed" no pickaxe, and
+            # the ore was broken with a wooden one for nothing): the lowest tier seen, if a tool of it can be made
+            for k in set.intersection(*[set(b) for b in hits]):
+                if not k.endswith("_tier") or k in need:
+                    continue
+                lv = min(b.get(k, 0) for b in hits)
+                if lv <= 0 or any(b.get(k, 0) < lv for b, _ in tries
+                                  if k in b and all(b.get(q, 0) >= v for q, v in need.items())):
+                    continue
+                if self._producers(k):
+                    need[k] = lv
+        if acts_on_front:
+            # an action on the thing in front (mining, attacking) needs that thing in front, not the place around it
+            # (note 159: mining iron "needed a wall ahead", from lessons with the ore in the walls; mining a log "a table
+            # near"); ground and nearness facts go
+            need = {k: v for k, v in need.items() if not k.startswith(SPATIAL) or k.startswith(KINDED)}
+        if (os.environ.get("RULE_EFFECT") == "common" and item.startswith(SPATIAL) and not item.startswith(KINDED)
+                and not item.endswith("_near")):
             # (for the ground and height, not for getting a thing into view or reach: those have their route; note 156)
             # a sense read now and then from an odd angle keeps a real need under the 90% level (note 155: a jump up
             # worked from a step 44 times of 73, "a wall" 20; with a step 69% of tries, without 20%): when the rule
@@ -311,7 +359,8 @@ class RuleModel:
                     break
                 best = None
                 for k in set().union(*hits) if hits else ():
-                    if k in need or not k.startswith(SPATIAL) or k.startswith(("path_", "mem_")) or not same_kind(k):
+                    if (k in need or not k.startswith(SPATIAL) or k.startswith(("path_", "mem_")) or not same_kind(k)
+                            or k.endswith("_near")):
                         continue
                     # (in at least a fifth of its successes: a running jump onto a step reads a clear way at the jump;
                     # note 156)

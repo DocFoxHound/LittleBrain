@@ -24,6 +24,7 @@ def main():
         subprocess.run([sys.executable, str(HERE / "mc_curriculum.py"), str(brain), tmp, seed], env=env, check=True,
                        stdout=subprocess.DEVNULL)
         rows = [json.loads(line) for line in open(Path(tmp) / "episodes.jsonl")]
+        Path(str(brain) + ".suite.episodes.jsonl").write_text((Path(tmp) / "episodes.jsonl").read_text())
     sys.path.insert(0, str(HERE))
     from mc_curriculum import SUITE_MARKS
     table = []
