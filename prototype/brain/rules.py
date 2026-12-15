@@ -354,6 +354,12 @@ class RuleModel:
                     continue
                 if self._producers(k):
                     need[k] = lv
+        if os.environ.get("RULE_EFFECT") == "common" and not item.startswith(SPATIAL) and not acts_on_front \
+                and not _ctx(self).get("_no_share"):
+            for k in self._shared_place_needs(a):
+                if k not in need and all(b.get(k, 0) >= 1 for b in hits) and not any(
+                        b.get(k, 0) < 1 for b, _ in tries if k in b and all(b.get(q, 0) >= v for q, v in need.items())):
+                    need[k] = 1
         if acts_on_front:
             # an action on the thing in front (mining, attacking) needs that thing in front, not the place around it
             # (note 159: mining iron "needed a wall ahead", from lessons with the ore in the walls; mining a log "a table
@@ -399,6 +405,12 @@ class RuleModel:
                 if k.startswith(("front_", "seen_", "path_")) and k != item:
                     out[k] = 0
         for k, d in (self.effect_for(a, item) or {}).items():
+            if k.endswith("_tier") and d > 0 and os.environ.get("RULE_EFFECT") == "common":
+                # a tier is a level, not a count (note 161: a second wooden pickaxe "raised" the tier to stone's, and a
+                # plan for iron crafted one): the level the action's successes ended at
+                lv = Counter(b.get(k, 0) + c.get(k, 0) for b, c in self.succ.get(a, []) if c.get(k, 0) > 0)
+                out[k] = max(out.get(k, 0), lv.most_common(1)[0][0] if lv else d)
+                continue
             out[k] = max(0, out.get(k, 0) + d)
             if k.endswith("_near") or k.startswith("front_"):
                 out[k] = min(out[k], 1)
@@ -435,6 +447,41 @@ class RuleModel:
             return True   # a way to it known, another way: turn toward it
         known = facts.get(f"seen_{kind}", 0) or any(v and k.startswith(f"mem_{kind}_") for k, v in facts.items())
         return not known   # nothing seen or remembered: look round; else no way to it yet: build one
+
+    def _shared_place_needs(self, a):
+        """Place needs (a table near, ...) that most sibling actions (the same first word: "craft ...") have learned from
+        failures (note 161): an iron sword crafted 4 times, always at a table and never tested without one, is assumed to
+        need it as the other crafts do; a furnace, a need of no craft, does not spread. Cached per model until it learns
+        more."""
+        names = _ctx(self).get("action_names") or []
+        if a >= len(names):
+            return set()
+        ver = float(np.sum(self.tries)) if self.tries is not None else 0.0
+        cache = _ctx(self).get("_share")
+        if cache is None or cache[0] != ver:
+            cache = (ver, {})
+            set_context(self, _share=cache)
+        group = names[a].split(" ")[0]
+        if group not in cache[1]:
+            set_context(self, _no_share=True)
+            try:
+                count, n = Counter(), 0
+                for b_ in self.succ:
+                    if b_ >= len(names) or names[b_].split(" ")[0] != group:
+                        continue
+                    hits = Counter(k for _, c in self.succ[b_] for k, d in c.items() if d > 0)
+                    if not hits:
+                        continue
+                    it = hits.most_common(1)[0][0]
+                    nd = self.needs_for(b_, it) or {}
+                    n += 1
+                    for k in nd:
+                        if k.endswith("_near"):
+                            count[k] += 1
+                cache[1][group] = {k for k, c in count.items() if n >= 3 and c >= max(2, 0.5 * n)}
+            finally:
+                set_context(self, _no_share=False)
+        return cache[1][group]
 
     def _space_moves(self):
         """The moves the spatial planner may use (note 158), from what has been learned: a move is usable once its rule
