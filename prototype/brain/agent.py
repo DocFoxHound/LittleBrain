@@ -784,7 +784,10 @@ class BrainAgent:
                 # no plan for the goal: try the action that makes that very thing (note 142; an untried recipe is
                 # then found where its ingredients are at hand)
                 bonus[goal_act] += float(os.environ.get("RULE_GOAL_TRY", "0"))
-                if os.environ.get("RULE_EFFECT") == "common" and not self.rules.succ.get(goal_act):
+                goal_ = obs.body.get("goal")
+                if os.environ.get("RULE_EFFECT") == "common" and not any(
+                        c.get(goal_, 0) > 0 for _, c in self.rules.succ.get(goal_act, [])):
+                    # (never made the goal: records where something else changed do not count; note 162)
                     # never done yet: try the thing itself first (note 161: crafting an iron axe used up the ingots
                     # and sticks an untried iron pickaxe needed, in a lesson with two tries per recipe)
                     bonus[goal_act] += 2.0

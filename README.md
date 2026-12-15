@@ -225,6 +225,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 152. [Phase A fifth run; untested needs](notes/159-phase-a-fifth-run-and-tested-needs.md): movement solved (every movement skill at its mark); mining and crafting needs never tested; varied failure memory; tool tiers; suite 7/11
 153. [Phase A sixth run](notes/160-phase-a-sixth-run.md): suite 8/11; two test-setup bugs (impossible recipes, hunger not taking); carried things not used up are not needs
 154. [Phase A seventh run](notes/161-phase-a-seventh-run.md): strongest run (finding 20/20, hunting 6/6, movement solved); suite 7/11 on particular crafts; tiers as levels, shared place needs, the goal tried first
+155. [Phase A eighth run](notes/162-phase-a-eighth-run.md): suite 8/11 (mixed kits, hunting pass); shovels never made: the goal-first pull fixed
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
