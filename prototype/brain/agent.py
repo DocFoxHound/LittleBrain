@@ -759,6 +759,8 @@ class BrainAgent:
                 for k in gro.kinds:
                     if k in self.rule_facts:
                         self.rule_facts[k] = int(gpred[k] > 0.5)
+            import rules as _rules
+            _rules.set_context(self.rules, space=obs.body.get("space"))   # the map of the place (note 158)
             plan = self.rules.plan(self.rule_facts, obs.body.get("goal"), amount=obs.body.get("goal_amount"))
             self.rule_plan = plan
             bonus = float(os.environ.get("RULE_TRY", "0.5")) * self.rules.novelty(self.rule_facts)[:self.n]

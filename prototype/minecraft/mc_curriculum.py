@@ -316,6 +316,9 @@ def main():
             # (wanting a raw material: mine, note 153: with no plan, a junk need could never be tested)
             if act_ in g.action_names:
                 a.goal_actions[want] = g.action_names.index(act_)
+        if getattr(a, "rules", None) is not None:   # for the spatial planner's moves (note 158; not saved)
+            import rules as _rules
+            _rules.set_context(a.rules, action_names=list(g.action_names))
         if "place block" in g.action_names:   # an edge instinct (note 150)
             a.situation_actions = {"edge_with_blocks": g.action_names.index("place block")}
     timer = None

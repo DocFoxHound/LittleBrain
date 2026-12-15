@@ -351,6 +351,20 @@ class CraftWorld(MinecraftWorld):
                 return True
         return False
 
+    def space_map(self, st, f):
+        """The map of the place for planning moves (note 158): which cells of the room are solid, from a few blocks
+        below the floor to a few above; where the body is and faces; the blocks carried; and where each kind of thing
+        was last seen (the memory of places). A stand-in for the map vision and memory build."""
+        h, y0 = self.half + 1, GROUND_Y - 4
+        xs, ys = range(-h, h + 1), range(y0, GROUND_Y + 6)
+        solid = np.zeros((len(xs), len(ys), len(xs)), bool)
+        for i, x in enumerate(xs):
+            for j, y in enumerate(ys):
+                for k, z in enumerate(xs):
+                    solid[i, j, k] = self.world.name_at(x, y, z) not in ("air", None, "short_grass", "tall_grass")
+        return dict(origin=(-h, y0, -h), solid=solid, pos=tuple(st["pos"]), yaw=st["yaw"],
+                    blocks=int(f.get("blocks_carried", 0)), targets=dict(getattr(self, "memory", None) or {}))
+
     def facts(self, st):
         """What is carried and what stands around: the plain facts the rules are learned from."""
         inv = self.server_inventory()
@@ -405,6 +419,8 @@ class CraftWorld(MinecraftWorld):
                 "amounts": np.array([float(f[k]) for k in ITEMS], np.float32)}
         if first:
             body["from_home"] = 1.0
+        if os.environ.get("MC_SPACE") == "1":
+            body["space"] = self.space_map(st, f)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
 

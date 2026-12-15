@@ -22,6 +22,18 @@ import numpy as np
 KEEP = 20   # successes and failures remembered per action
 
 
+_CONTEXT = {}   # per model, what it is told each step but does not keep (not saved): the map, the action names
+
+
+def set_context(model, **kw):
+    """Tell a rule model about this step's surroundings (note 158): `space` (the map of the place) and `action_names`."""
+    _CONTEXT.setdefault(id(model), {}).update(kw)
+
+
+def _ctx(model):
+    return _CONTEXT.get(id(model), {})
+
+
 class _Plan(list):
     """A plan with its cost (note 157): steps, each 1 plus twice how often it failed among the tries that met its needs."""
     cost = 0.0
@@ -362,10 +374,73 @@ class RuleModel:
         known = facts.get(f"seen_{kind}", 0) or any(v and k.startswith(f"mem_{kind}_") for k, v in facts.items())
         return not known   # nothing seen or remembered: look round; else no way to it yet: build one
 
+    def _space_moves(self):
+        """The moves the spatial planner may use (note 158), from what has been learned: a move is usable once its rule
+        has worked at least twice, and costs its expected number of tries; walking and dropping are innate."""
+        import os
+        names = _ctx(self).get("action_names") or []
+        idx = {n_: i for i, n_ in enumerate(names)}
+
+        def rate(act, item, modelled):
+            a = idx.get(act)
+            if a is None or a not in self.succ:
+                return None
+            nd = self.needs_for(a, item) if self._outcomes() else self.needs(a)
+            if nd is None:
+                return None
+            # how often it worked where the planner would use it: given what is carried, and the place needs the map
+            # checks (a gap for a bridge); a place need it does not check (a wall to pillar against) is left out, so its
+            # failures elsewhere count
+            nd = {k: v for k, v in nd.items() if not k.startswith(SPATIAL) or k in modelled}
+            tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
+            ok = sum(c.get(item, 0) > 0 for c in tr)
+            return None if ok < 2 else ok / max(1, len(tr))
+        out = {"walk": 1.0, "drop": 1.0}
+        ground = {"step_ahead", "way_clear", "drop_ahead", "edge_with_blocks"}
+        for kind, act, item in (("step_up", "jump forward", "elevation"), ("gap_jump", "jump forward", "elevation"),
+                                ("bridge", "place block", "way_clear"), ("step_build", "place block", "step_ahead"),
+                                ("pillar", "pillar up", "elevation")):
+            p = rate(act, item, set() if kind == "pillar" else ground)
+            if p:
+                out[kind] = 1.0 / max(0.05, p)
+        return out
+
+    def _achieve_space(self, facts, item, n):
+        """Getting a thing into reach, or getting up, by a plan over the map of the place (note 158)."""
+        import os
+        space = _ctx(self).get("space")
+        names = _ctx(self).get("action_names")
+        if space is None or not names or os.environ.get("RULE_SPACE") != "1":
+            return None
+        import space_plan
+        if item.startswith("front_"):
+            goal = ("front", item[len("front_"):])
+        elif item == "elevation":
+            goal = ("up", max(1, n - facts.get(item, 0)))
+        else:
+            return None
+        steps = space_plan.plan(space, goal, self._space_moves())
+        if steps is None:
+            return None
+        first = space_plan.first_action(space, steps)
+        if first is None or first not in names:
+            return None
+        rest = [s for s in space_plan.names(steps)[1:] if s != "face" and s in names]
+        plan = [names.index(first)] + [names.index(s) for s in rest]
+        f = dict(facts)
+        if item.startswith("front_"):
+            f = {k: (0 if k.startswith("front_") else v) for k, v in f.items()}
+        f[item] = max(n, f.get(item, 0))
+        return _with_cost(plan, float(len(plan))), f
+
     def _achieve(self, facts, item, n, stack, budget):
         if facts.get(item, 0) >= n:
             return [], facts
         import os
+        if item.startswith("front_") or item == "elevation":
+            got = self._achieve_space(facts, item, n)
+            if got is not None:
+                return got
         search = os.environ.get("RULE_SEARCH_ACTION")
         if (search is not None and item.startswith("front_") and os.environ.get("RULE_APPROACH") == "1"
                 and ("seen_" + item[len("front_"):]) in facts):
