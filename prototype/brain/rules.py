@@ -153,6 +153,32 @@ class RuleModel:
         hits = [c for _, c in self.succ.get(a, []) if c.get(item, 0) > 0]
         if not hits:
             return None
+        import os
+        if os.environ.get("RULE_EFFECT") == "common":
+            # what the action (nearly) always changed, change by change: the most common exact change carried what
+            # happened alongside (a route moving while crafting; dirt used by pillaring, from the bridging lessons, when
+            # a block of any kind is used; note 155)
+            # Things carried keep the most common exact change (fuel is used now and then: a coal smelts eight), except
+            # a particular item used now and then when a kind it belongs to is always used (a block of any kind)
+            mode = dict(Counter(tuple(sorted(c.items())) for c in hits).most_common(1)[0][0])
+            out = {}
+            for k in set().union(*hits):
+                vals = [c.get(k, 0) for c in hits]
+                v, n = Counter(vals).most_common(1)[0]
+                if k == item:
+                    out[k] = Counter(x for x in vals if x > 0).most_common(1)[0][0]
+                elif k.startswith(SPATIAL):
+                    if v != 0 and n >= 0.8 * len(hits):
+                        out[k] = v
+                elif k in mode:
+                    out[k] = mode[k]
+            kinds = [k for k, d in out.items() if k.endswith("_carried") and d < 0]
+            for k, d in list(out.items()):
+                if d < 0 and not k.endswith("_carried") and not k.startswith(SPATIAL) and kinds:
+                    # (shown not needed by doing it twice with a block of that kind, without using this one)
+                    if sum(c.get(k, 0) >= 0 and any(c.get(q, 0) < 0 for q in kinds) for c in hits) >= 2:
+                        del out[k]
+            return out
         return dict(Counter(tuple(sorted(c.items())) for c in hits).most_common(1)[0][0])
 
     def needs_for(self, a, item):
@@ -161,6 +187,10 @@ class RuleModel:
             return None
         need = {k: -d for k, d in eff.items() if d < 0}
         import os
+        if os.environ.get("RULE_EFFECT") == "common":
+            # what goes out of view, off the route or out of mind is a change in where it looks, not a thing used up
+            # (note 155: pillaring "used up" the stone in view)
+            need = {k: v for k, v in need.items() if not k.startswith(("seen_", "path_", "mem_"))}
         moves = {int(x) for x in os.environ.get("RULE_MOVE_ACTIONS", "").split(",") if x}
         if item.startswith("front_") and int(a) in moves:
             # moving forward brings a thing into reach only if it is seen ahead (note 147: a rule learned from a few
@@ -182,6 +212,10 @@ class RuleModel:
             if len(known) >= 3:
                 always[k] = known[int(0.1 * len(known))]
         always = {k: v for k, v in always.items() if v > 0 and k not in need}
+        if os.environ.get("RULE_EFFECT") == "common" and not item.startswith(("path_", "mem_", "seen_", "front_")):
+            # where a thing was remembered, and which way the route to it went, are for getting there, not for acting
+            # (note 155: mining "needed" the route to the stone ahead, jumping up a step too)
+            always = {k: v for k, v in always.items() if not k.startswith(("path_", "mem_"))}
         if item.startswith(SPATIAL):
             # what comes into reach or view depends on where things are, not on what is carried (note 143: a walk
             # that fell short, the distance unseen, was "explained" by a pickaxe that happened to differ)
@@ -223,6 +257,28 @@ class RuleModel:
             if sum(lacks(b, best) for b in open_) == 0:
                 break
             need[best] = always.pop(best)
+        if os.environ.get("RULE_EFFECT") == "common" and item.startswith(SPATIAL):
+            # a sense read now and then from an odd angle keeps a real need under the 90% level (note 155: a jump up
+            # worked from a step 44 times of 73, "a wall" 20; with a step 69% of tries, without 20%): when the rule
+            # works less than half the time, a place fact most of its successes had is a need if it at least doubles
+            # how often it works
+            for _ in range(2):
+                base = [(b, c.get(item, 0) > 0) for b, c in tries if all(b.get(k, 0) >= v for k, v in need.items())]
+                if len(base) < 6 or np.mean([h for _, h in base]) >= 0.5:
+                    break
+                best = None
+                for k in set().union(*hits) if hits else ():
+                    if k in need or not k.startswith(SPATIAL) or k.startswith(("path_", "mem_")):
+                        continue
+                    if sum(b.get(k, 0) > 0 for b in hits) < 0.5 * len(hits):
+                        continue
+                    w = [h for b, h in base if b.get(k, 0) > 0]; wo = [h for b, h in base if b.get(k, 0) <= 0]
+                    if len(w) >= 3 and len(wo) >= 3 and np.mean(w) >= 0.5 and np.mean(w) >= 2 * np.mean(wo):
+                        if best is None or np.mean(w) > best[0]:
+                            best = (np.mean(w), k)
+                if best is None:
+                    break
+                need[best[1]] = 1
         return need
 
     def _apply_for(self, facts, a, item):
@@ -264,6 +320,15 @@ class RuleModel:
                 found.append(a)
         return found
 
+    def _route_by_turn(self, facts, item):
+        if not self._producers(item):
+            return True
+        kind = item[len("path_"):].rsplit("_", 1)[0]
+        if any(facts.get(f"path_{kind}_{s}", 0) for s in ("left", "right", "behind")):
+            return True   # a way to it known, another way: turn toward it
+        known = facts.get(f"seen_{kind}", 0) or any(v and k.startswith(f"mem_{kind}_") for k, v in facts.items())
+        return not known   # nothing seen or remembered: look round; else no way to it yet: build one
+
     def _achieve(self, facts, item, n, stack, budget):
         if facts.get(item, 0) >= n:
             return [], facts
@@ -275,10 +340,11 @@ class RuleModel:
             # seen ahead), and seeing it by the search (turn and look)
             pass
         elif search is not None and (item.startswith(("front_", "seen_"))
-                                     or item.startswith("path_")):
-            # (a route too: turning toward where the way goes is the innate orienting turn, and with nothing seen or
-            # remembered, a look round; the learned turns for routes carried junk needs, a crafting table's route
-            # among them, and failed a route behind; note 154)
+                                     or (item.startswith("path_") and self._route_by_turn(facts, item))):
+            # (a route too, when it goes another way: turning toward it is the innate orienting turn; and when nothing
+            # is seen or remembered, a look round. The learned turns for routes carried junk needs and failed a route
+            # behind (note 154). When the thing is known but no way to it exists, the learned rules make one: a block
+            # placed over a trench or against a ledge; note 155)
             # (a route too when nothing is learned for it, note 148: before the learned turns, it undid walls)
             # getting a kind of block in front is a search, not a rule (what a turn brings into view depends on the
             # layout; its learned "needs" were junk): turn and look, re-planning each step (note 141); a stand-in

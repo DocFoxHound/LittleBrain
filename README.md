@@ -218,6 +218,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 145. [The Minecraft plan](notes/152-minecraft-master-plan.md): the plan of record: end goals, phases A-H with objectives, steps and gates, a track for correcting the brain itself (process, backlog, log), a skill suite, and a cooperation track
 146. [Varied memory; seeing in new scenes](notes/153-varied-memory-and-seeing-in-new-scenes.md): junk need after bridging traced to a recent-only memory; varied memory and a mine link (not yet enough for that brain); seen-ahead retrained on terrain (stone 0.24 to 0.76)
 147. [Phase A, the first full run](notes/154-phase-a-first-run.md): one curriculum run from the brain before crafting; junk need gone; walking lessons need a second go; routes by the innate orienting turn (turned away 1/8 to 8/8)
+148. [Reading effects and needs](notes/155-reading-effects-and-needs.md): side effects read as needs (crafting "needed" a route); effects read change by change; a second chance for noisy place needs; ledge 0/8 to 6/8, bridging 0/8 to 5/8
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
