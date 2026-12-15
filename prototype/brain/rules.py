@@ -212,6 +212,25 @@ class RuleModel:
             if len(known) >= 3:
                 always[k] = known[int(0.1 * len(known))]
         always = {k: v for k, v in always.items() if v > 0 and k not in need}
+        KINDED = ("path_", "mem_", "seen_", "front_")
+        if os.environ.get("RULE_EFFECT") == "common":
+            # where one kind of thing is, in view, in reach, on a route or in memory, does not depend on where other
+            # kinds are (note 156: sneaking up to stone "needed the route to an oak log on the left", and the plan
+            # turned away from the stone straight ahead); a climb on no kind of thing at all
+            mine = None
+            if item.startswith(KINDED):
+                mine = item.split("_", 1)[1]
+                if item.startswith("path_"):
+                    mine = mine.rsplit("_", 1)[0]
+            def same_kind(k):
+                if not k.startswith(KINDED):
+                    return True
+                if mine is None:
+                    return not item.startswith(SPATIAL)
+                rest = k.split("_", 1)[1]
+                return rest == mine or rest.startswith(mine + "_")
+            always = {k: v for k, v in always.items() if same_kind(k)}
+            need = {k: v for k, v in need.items() if same_kind(k) or k == item}
         if os.environ.get("RULE_EFFECT") == "common" and not item.startswith(("path_", "mem_", "seen_", "front_")):
             # where a thing was remembered, and which way the route to it went, are for getting there, not for acting
             # (note 155: mining "needed" the route to the stone ahead, jumping up a step too)
@@ -257,7 +276,8 @@ class RuleModel:
             if sum(lacks(b, best) for b in open_) == 0:
                 break
             need[best] = always.pop(best)
-        if os.environ.get("RULE_EFFECT") == "common" and item.startswith(SPATIAL):
+        if os.environ.get("RULE_EFFECT") == "common" and item.startswith(SPATIAL) and not item.startswith(KINDED):
+            # (for the ground and height, not for getting a thing into view or reach: those have their route; note 156)
             # a sense read now and then from an odd angle keeps a real need under the 90% level (note 155: a jump up
             # worked from a step 44 times of 73, "a wall" 20; with a step 69% of tries, without 20%): when the rule
             # works less than half the time, a place fact most of its successes had is a need if it at least doubles
@@ -268,9 +288,11 @@ class RuleModel:
                     break
                 best = None
                 for k in set().union(*hits) if hits else ():
-                    if k in need or not k.startswith(SPATIAL) or k.startswith(("path_", "mem_")):
+                    if k in need or not k.startswith(SPATIAL) or k.startswith(("path_", "mem_")) or not same_kind(k):
                         continue
-                    if sum(b.get(k, 0) > 0 for b in hits) < 0.5 * len(hits):
+                    # (in at least a fifth of its successes: a running jump onto a step reads a clear way at the jump;
+                    # note 156)
+                    if sum(b.get(k, 0) > 0 for b in hits) < max(3, 0.2 * len(hits)):
                         continue
                     w = [h for b, h in base if b.get(k, 0) > 0]; wo = [h for b, h in base if b.get(k, 0) <= 0]
                     if len(w) >= 3 and len(wo) >= 3 and np.mean(w) >= 0.5 and np.mean(w) >= 2 * np.mean(wo):
