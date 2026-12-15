@@ -166,9 +166,14 @@ class CraftWorld(MinecraftWorld):
         self._cmd("difficulty easy")
         self._cmd(f"effect clear {self.name}")
         if L.get("hungry"):   # hungry (note 144): a strong hunger effect drains the food bar, then is taken away
-            self._cmd(f"effect give {self.name} minecraft:hunger 3 255 true")
+            self._cmd(f"effect give {self.name} minecraft:hunger 10 255 true")
             self.server.sync()
-            time.sleep(2.5)
+            # until the food bar has dropped (note 160: a fixed 2.5 s sometimes only used up the saturation, the bar
+            # stayed full, and eating could not work: a third of the "hungry, two pigs" tries)
+            t0_ = time.time()
+            time.sleep(1.5)
+            while time.time() - t0_ < 8.0 and int(self.bot.state().get("food", 20)) > 14:
+                time.sleep(0.25)
             self._cmd(f"effect clear {self.name}")
         else:
             self._cmd(f"effect give {self.name} minecraft:saturation 1 20 true")

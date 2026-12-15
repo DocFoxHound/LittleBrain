@@ -803,7 +803,10 @@ class BrainAgent:
             hist = (hist + [tuple(plan) if plan else None])[-8:]
             self._plan_hist = hist
             if (plan and os.environ.get("RULE_PLAN_FRUSTRATION") == "1" and hist.count(tuple(plan)) >= 4
-                    and getattr(self, "_explore_left", 0) <= 0):
+                    and getattr(self, "_explore_left", 0) <= 0
+                    and not (os.environ.get("RULE_EFFECT") == "common" and plan[0] in scan_)):
+                # (not while looking round: a search repeats the same plan until the thing comes into view, and
+                # exploring then had it crafting in the middle of looking for a pig; note 160)
                 self._explore_left = 2
                 self._plan_hist = []
                 self._stuck_plan = plan

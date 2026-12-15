@@ -222,6 +222,9 @@ SUITE_MARKS = [("the crafting tree from raw materials", 0.9), ("every recipe, in
                ("a wide trench, junk blocks in hand", 0.7)]
 _ALL = [L for s in (SANDBOX, TOOLS, GAPS, FIND, FOOD, TERRAIN, CLIMB, NAV, BRIDGE) for L in s]
 SUITE = [dict(next(L for L in _ALL if L["name"] == n), mark=m) for n, m in SUITE_MARKS]
+# (in the suite, every recipe has what it needs: the gap lesson's kit had no logs and 6 cobblestone, so planks and a
+# furnace could not be made and its mark was out of reach; note 160)
+SUITE[1] = dict(SUITE[1], start=dict(PLENTY, oak_log=4, cobblestone=9))
 _SETS["suite"] = SUITE
 if os.environ.get("MC_LESSONS"):   # e.g. "pickaxe,tree"
     LESSONS = [L for name in os.environ["MC_LESSONS"].split(",") for L in _SETS[name]]

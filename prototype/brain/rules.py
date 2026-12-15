@@ -265,6 +265,13 @@ class RuleModel:
                 return rest == mine or rest.startswith(mine + "_")
             always = {k: v for k, v in always.items() if same_kind(k)}
             need = {k: v for k, v in need.items() if same_kind(k) or k == item}
+        if os.environ.get("RULE_EFFECT") == "common":
+            # a thing carried and not used up is not what the action needs: a tool's part is its tier, an ingredient
+            # is used up (note 160: a furnace held in every crafting lesson, and one stray failure, made planks and
+            # sticks "need a furnace", and a pickaxe from logs had no plan)
+            carried = lambda k: (not k.startswith(SPATIAL) and not k.endswith(("_tier", "_carried", "_level"))
+                                 and k != "hungry")
+            always = {k: v for k, v in always.items() if not carried(k)}
         if os.environ.get("RULE_EFFECT") == "common" and not item.startswith(("path_", "mem_", "seen_", "front_")):
             # where a thing was remembered, and which way the route to it went, are for getting there, not for acting
             # (note 155: mining "needed" the route to the stone ahead, jumping up a step too)
@@ -308,6 +315,12 @@ class RuleModel:
             best = max(always, key=lambda k: (sum(lacks(b, k) for b in open_),
                                               k.endswith(("_tier", "_carried"))))   # any food carried, too (note 144)
             if sum(lacks(b, best) for b in open_) == 0:
+                break
+            if (os.environ.get("RULE_EFFECT") == "common" and sum(lacks(b, best) for b in open_) < 2
+                    and any(lacks(b, best) for b in hits)):
+                # one failure is weak evidence against a success without it (note 160: one stray failed stick with no
+                # furnace held, while one of 40 sticks was made without one, made sticks "need a furnace", and a wooden
+                # pickaxe from logs had no plan); present in every success, one failure is enough
                 break
             need[best] = always.pop(best)
         acts_on_front = os.environ.get("RULE_EFFECT") == "common" and any(k.startswith("front_") for k in need)

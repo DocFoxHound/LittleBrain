@@ -223,6 +223,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 150. [The skill suite; the limit of fact planning](notes/157-skill-suite-and-the-limit-of-fact-planning.md): suite runner; 4th run best so far but 3/11 skills; cheapest-plan search helps finding, breaks building: the planner needs space (C5)
 151. [A spatial planner](notes/158-a-spatial-planner.md): moves planned over a map of the place, the moves learned; skill suite 3/11 to 6/11 (bridging 0.38 to 1.00, trench 0.33 to 1.00, scattered 0.75 to 1.00)
 152. [Phase A fifth run; untested needs](notes/159-phase-a-fifth-run-and-tested-needs.md): movement solved (every movement skill at its mark); mining and crafting needs never tested; varied failure memory; tool tiers; suite 7/11
+153. [Phase A sixth run](notes/160-phase-a-sixth-run.md): suite 8/11; two test-setup bugs (impossible recipes, hunger not taking); carried things not used up are not needs
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
