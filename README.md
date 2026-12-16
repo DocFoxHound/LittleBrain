@@ -228,6 +228,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 155. [Phase A eighth run](notes/162-phase-a-eighth-run.md): suite 8/11 (mixed kits, hunting pass); shovels never made: the goal-first pull fixed
 156. [The Phase A gate, first try](notes/163-phase-a-gate-first-try.md): 11/11, 9/11, 6/11 on three seeds; climbing taught by watching; the fight follows a fleeing pig
 157. [The Phase A gate, second try](notes/164-phase-a-gate-second-try.md): 8/11, 8/11, 9/11, steadier; a fresh start each try; making do with the tool at hand
+158. [The Phase A gate, third try](notes/165-phase-a-gate-third-try.md): 10/11, 9/11, 9/11; the start kit arrived during the first action (junk ways to get logs); trust and tool tiers tightened
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

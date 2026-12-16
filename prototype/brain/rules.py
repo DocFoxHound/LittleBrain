@@ -245,6 +245,13 @@ class RuleModel:
             known = sorted(b[k] for b in hits if k in b)
             if len(known) >= 3:
                 always[k] = known[int(0.1 * len(known))]
+                if k.endswith("_tier") and os.environ.get("RULE_EFFECT") == "common":
+                    # a tool tier: the lowest that worked at least twice (note 165: four stones mined with a wooden
+                    # pickaxe among 37 with a stone one were below the 10% level, and stone "needed" a stone pickaxe)
+                    c_ = Counter(known)
+                    ok_lv = [lv for lv in sorted(c_) if c_[lv] >= 2]
+                    if ok_lv:
+                        always[k] = ok_lv[0]
         always = {k: v for k, v in always.items() if v > 0 and k not in need}
         KINDED = ("path_", "mem_", "seen_", "front_")
         if os.environ.get("RULE_EFFECT") == "common":
@@ -661,9 +668,15 @@ class RuleModel:
                 nd = needs(a) or {}
                 tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
                 ok = sum(c.get(item, 0) > 0 for c in tr)
+                if os.environ.get("RULE_EFFECT") == "common":
+                    # (twice, and at least a fifth of the time: crafting a table "made" a log 3 times in 40, from a late
+                    # inventory update, and that plan kept the brain from ever trying to mine a log; note 165)
+                    # (and never on one success: "placing a furnace made a log", once, from a late update)
+                    return ok >= 2 and ok / max(1, len(tr)) >= 0.2
                 return ok >= 2 or (tr and ok / len(tr) >= 0.5)
             kept = [a for a in options if trusted(a)]
-            options = kept if whole else (kept or options)   # (with whole-plan costs, no untrusted fallback: note 157)
+            options = kept if (whole or os.environ.get("RULE_EFFECT") == "common") else (kept or options)
+            # (no untrusted fallback with whole-plan costs, note 157, or with effects read by change, note 165)
         options.sort(key=cost)
         best = None
         for a in options:

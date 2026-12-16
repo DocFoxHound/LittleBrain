@@ -202,6 +202,12 @@ class CraftWorld(MinecraftWorld):
                 self._cmd(f"tp {self.name} ~ ~ ~ {face + 180:.1f} 0")
                 self.server.sync()
                 st = self._settled()
+        t0_ = time.time()
+        while time.time() - t0_ < 3.0 and any(st["inventory"].get(k, 0) < int(n) for k, n in start.items()):
+            # the kit given at the start, all there before the first step (note 165: logs given at the start arrived
+            # during the first action, and placing a furnace, pillaring or crafting a table "made 5 logs")
+            time.sleep(0.1)
+            st = self._settled()
         self.start_inv = dict(st["inventory"])
         self.start_food = int(st.get("food", 20))
         return self._obs(st, first=True)
