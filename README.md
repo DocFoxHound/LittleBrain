@@ -226,6 +226,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 153. [Phase A sixth run](notes/160-phase-a-sixth-run.md): suite 8/11; two test-setup bugs (impossible recipes, hunger not taking); carried things not used up are not needs
 154. [Phase A seventh run](notes/161-phase-a-seventh-run.md): strongest run (finding 20/20, hunting 6/6, movement solved); suite 7/11 on particular crafts; tiers as levels, shared place needs, the goal tried first
 155. [Phase A eighth run](notes/162-phase-a-eighth-run.md): suite 8/11 (mixed kits, hunting pass); shovels never made: the goal-first pull fixed
+156. [The Phase A gate, first try](notes/163-phase-a-gate-first-try.md): 11/11, 9/11, 6/11 on three seeds; climbing taught by watching; the fight follows a fleeing pig
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

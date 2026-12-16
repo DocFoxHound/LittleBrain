@@ -574,8 +574,16 @@ class CraftWorld(MinecraftWorld):
                 info["hit"] = hit
                 time.sleep(0.6)   # the sword's cool-down
                 st_ = self.bot.state()
-                if not any(e["name"] == hit and math.hypot(e["pos"][0] - st_["pos"][0], e["pos"][2] - st_["pos"][2]) < 3.6
-                           for e in st_.get("entities") or []):
+                near = [e for e in st_.get("entities") or [] if e["name"] == hit]
+                dist = lambda e: math.hypot(e["pos"][0] - st_["pos"][0], e["pos"][2] - st_["pos"][2])
+                if os.environ.get("MC_FIGHT_FOLLOW") == "1" and near and 3.0 <= min(map(dist, near)) < 7.0:
+                    # follow it up (note 163): a hit pig is knocked back and runs; a player turns to it and steps after
+                    # it while it is close, and the fight went on only while it stayed within reach
+                    e = min(near, key=dist)
+                    self.bot.call("look_dir", dx=e["pos"][0] - st_["pos"][0], dz=e["pos"][2] - st_["pos"][2])
+                    self.bot.act(ms=350, forward=True, sprint=True)
+                    continue
+                if not any(dist(e) < 3.6 for e in near):
                     break
             if info["hit"]:
                 time.sleep(0.35)

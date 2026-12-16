@@ -91,6 +91,7 @@ a list of known weaknesses (the backlog), and a log.
 | 2026-12-15 | C5, C8 | skill suite 3/11 after the fourth Phase A run | first-found plans (an unreliable setup step); exploring by crafting when stuck; building plans from one-step place facts | `RULE_PLAN_COST` (cheapest whole plan, expected tries), `RULE_EXPLORE_NEEDS` | note 157: suite 4/11; finding, trench, hunting up; climbing and bridging down to 0 | opt-in; C5 (a spatial model) moved ahead of the rest of Phase A |
 | 2026-12-15 | C5 | building and getting around planned from one-step place facts | no model of space | a spatial planner over a map of the place, moves learned (`RULE_SPACE`, `MC_SPACE`) | note 158: suite 3/11 to 6/11; every movement skill at its mark but up two | opt-in; into the next Phase A run |
 | 2026-12-15 | C1, C11 | finding iron and logs, crafting with a held table, down (fifth run) | needs never tested; the failures that tested them pushed out of memory; place facts as needs of mining | varied failure memory; tool tiers; actions on the thing in front need only it; place insurance opt-in | note 159: suite 6/11 to 7/11 | in the sixth run |
+| 2026-12-15 | C8, C4 | gate seeds 9/11 and 6/11 (seed 1: 11/11) | climbing never stumbled on (seed 3); tool tiers on jumping; a hit pig runs out of the fight | climbing demonstrations; tiers only for actions on the thing in front; the fight follows up (`MC_FIGHT_FOLLOW`) | note 163 | gate rerun on three seeds |
 | | | | | | | |
 
 ### 3.4 Correction reviews (at every gate)

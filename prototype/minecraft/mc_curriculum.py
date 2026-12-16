@@ -202,6 +202,27 @@ def _demo_bridge(f):
 
 
 DEMOS = {"bridge": _demo_bridge}
+
+
+# climbing by watching (note 163): one gate seed never stumbled on placing a block as a step or on pillaring, and failed
+# every climbing lesson; a demonstrator shows each, as for bridging
+def _demo_step(f):
+    """Place a block on clear ground ahead, then jump onto it."""
+    if f.get("step_ahead"):
+        return "jump forward"
+    if f.get("blocks_carried", 0) > 0 and f.get("way_clear"):
+        return "place block"
+    return "jump forward"
+
+
+def _demo_pillar(f):
+    """Jump and place a block underneath."""
+    return "pillar up" if f.get("blocks_carried", 0) > 0 else "jump forward"
+
+
+DEMOS.update(step=_demo_step, pillar=_demo_pillar)
+CLIMB.insert(1, dict(_climb("watching a block placed and climbed", "flat", 1, [{"cobblestone": 4}], each=4), demo="step"))
+CLIMB.insert(3, dict(_climb("watching pillaring up", "flat", 2, [{"cobblestone": 4}], each=4), demo="pillar"))
 BRIDGE = [
     dict(_terrain("watching bridging over a wide trench", "wide_trench", each=4, max_steps=20), demo="bridge"),
     dict(_terrain("at the edge of a wide trench, junk blocks in hand", "wide_trench", each=8, max_steps=30), at_ledge=True),

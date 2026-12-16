@@ -341,7 +341,9 @@ class RuleModel:
                 if any(self.needs_for(p_, k) is not None and sum(c.get(k, 0) > 0 for _, c in self._tries(p_)) >= 2
                        for p_ in self._producers(k)):
                     need[k] = 1
-        if os.environ.get("RULE_EFFECT") == "common" and len(hits) >= 3:
+        if os.environ.get("RULE_EFFECT") == "common" and len(hits) >= 3 and any(k.startswith("front_") for k in need):
+            # (only for an action on the thing in front: tools matter for mining and fighting, not for jumping, which
+            # had "needed a stone pickaxe"; note 163)
             # a tool tier never tested below what every success had (note 159: every raw iron came with a stone
             # pickaxe; no try with a wooden one and the ore in front was kept, so mining iron "needed" no pickaxe, and
             # the ore was broken with a wooden one for nothing): the lowest tier seen, if a tool of it can be made
