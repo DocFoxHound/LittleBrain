@@ -791,6 +791,10 @@ class BrainAgent:
                     # never done yet: try the thing itself first (note 161: crafting an iron axe used up the ingots
                     # and sticks an untried iron pickaxe needed, in a lesson with two tries per recipe)
                     bonus[goal_act] += 2.0
+            if obs.body.get("from_home") and os.environ.get("RULE_EFFECT") == "common":
+                # a new try starts fresh (note 164): the last try ended with the same plan and facts this one starts
+                # with, and the brain began it "frustrated", crafting torches with a good plan to pillar up
+                self._plan_fails, self._plan_last, self._plan_hist, self._explore_left = 0, None, [], 0
             # frustration (note 145): the plan's step did nothing twice in a row here: explore instead this time
             scan_ = {int(x) for x in os.environ.get("RULE_SCAN_ACTIONS", "").split(",") if x}
             # (not for turning to look: a scan is meant to repeat with nothing changing until the thing comes into view;

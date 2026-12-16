@@ -354,7 +354,11 @@ class RuleModel:
                 if lv <= 0 or any(b.get(k, 0) < lv for b, _ in tries
                                   if k in b and all(b.get(q, 0) >= v for q, v in need.items())):
                     continue
-                if self._producers(k):
+                prods = self._producers(k)
+                # (not when the thing got is an ingredient of the tool of that tier: every stone had been mined with a
+                # stone pickaxe, and "mining stone needs a stone pickaxe", which needs stone, left no plan; note 164)
+                circular = False   # (decided below, with the tiers each tool reaches)
+                if prods and not circular:
                     need[k] = lv
         if os.environ.get("RULE_EFFECT") == "common" and not item.startswith(SPATIAL) and not acts_on_front \
                 and not _ctx(self).get("_no_share"):
@@ -362,6 +366,21 @@ class RuleModel:
                 if k not in need and all(b.get(k, 0) >= 1 for b in hits) and not any(
                         b.get(k, 0) < 1 for b, _ in tries if k in b and all(b.get(q, 0) >= v for q, v in need.items())):
                     need[k] = 1
+        if os.environ.get("RULE_EFFECT") == "common":
+            # a tier the thing got is an ingredient of cannot be needed to get it, whatever made it a need (note 164):
+            # one tier lower
+            def level(p_, k):
+                lv_ = Counter(b.get(k, 0) + c.get(k, 0) for b, c in self.succ.get(p_, []) if c.get(k, 0) > 0)
+                return lv_.most_common(1)[0][0] if lv_ else 0
+            for k in [k for k in need if k.endswith("_tier")]:
+                reach = [p_ for p_ in self._producers(k) if level(p_, k) >= need[k]]
+                # (circular only if every tool that reaches the tier needs the thing: a wooden pickaxe reaches the
+                # tier stone needs without stone)
+                if reach and all(item in (self.needs_for(p_, k) or {}) for p_ in reach):
+                    if need[k] > 1:
+                        need[k] -= 1
+                    else:
+                        del need[k]
         if acts_on_front:
             # an action on the thing in front (mining, attacking) needs that thing in front, not the place around it
             # (note 159: mining iron "needed a wall ahead", from lessons with the ore in the walls; mining a log "a table
@@ -650,11 +669,12 @@ class RuleModel:
         for a in options:
             plan, f, ok = [], dict(facts), True
             pc = 0.0
+            relaxed = set()
             for _ in range(20):
                 if f.get(item, 0) >= n:
                     break
                 for _ in range(4):   # meeting one need can use up another: check all again
-                    missing = [(k, v) for k, v in needs(a).items() if f.get(k, 0) < v]
+                    missing = [(k, v) for k, v in needs(a).items() if f.get(k, 0) < v and k not in relaxed]
                     # what must be in front is found last, just before the action (note 142: searching first, then
                     # making a tool elsewhere, turned the bot away and back for a whole episode)
                     missing.sort(key=lambda kv: kv[0].startswith(SPATIAL))
@@ -662,6 +682,13 @@ class RuleModel:
                         break
                     for k, v in missing:
                         sub = self._achieve(f, k, v, stack + (item,), budget)
+                        if sub is None and k.endswith("_tier") and os.environ.get("RULE_EFFECT") == "common":
+                            # no way to the tool it needs: make do with the tool at hand, at a cost (note 164: "stone
+                            # needs a stone pickaxe", which needs stone, left no plan; trying with a wooden one works,
+                            # and if it does not, the failure says so)
+                            relaxed.add(k)
+                            pc += 3.0
+                            continue
                         if sub is None:
                             ok = False
                             break
@@ -669,7 +696,7 @@ class RuleModel:
                         plan, f = plan + sub[0], sub[1]
                     if not ok:
                         break
-                if not ok or not ok_(f, a):
+                if not ok or not all(f.get(k_, 0) >= v_ for k_, v_ in (needs(a) or {}).items() if k_ not in relaxed):
                     ok = False
                     break
                 f = apply(f, a)
