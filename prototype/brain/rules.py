@@ -180,8 +180,17 @@ class RuleModel:
     # what is carried. Its effect is the commonest change among the tries that brought the item about; its needs are
     # what it uses up and, chosen greedily, what was always there when it brought the item about and missing in the
     # most tries that did not (the needs that explain the failures; few junk needs, which a single surprise added).
-    def _tries(self, a):
-        return list(self.succ.get(a, [])) + [(b, {}) for b in self.fail.get(a, [])]
+    def _tries(self, a, item=None):
+        out = list(self.succ.get(a, [])) + [(b, {}) for b in self.fail.get(a, [])]
+        import os
+        if item is not None and item.endswith("_tier") and os.environ.get("RULE_EFFECT") == "common":
+            # a tier can rise only from below the level the action makes (note 166: wooden pickaxes made while a stone
+            # one was held "failed" to raise the tier, 1 time in 17, so crafting one was not trusted to give a pickaxe)
+            lv = Counter(b.get(item, 0) + c.get(item, 0) for b, c in self.succ.get(a, []) if c.get(item, 0) > 0)
+            if lv:
+                top = lv.most_common(1)[0][0]
+                out = [(b, c) for b, c in out if b.get(item, 0) < top]
+        return out
 
     def effect_for(self, a, item):
         hits = [c for _, c in self.succ.get(a, []) if c.get(item, 0) > 0]
@@ -215,7 +224,22 @@ class RuleModel:
             return out
         return dict(Counter(tuple(sorted(c.items())) for c in hits).most_common(1)[0][0])
 
+    def _as_product(self, a, item):
+        """For a tier, the tool the action makes (note 166): a tier is a summary of the tools held, and a way to it is
+        judged as a way to make that tool (a wooden pickaxe was made 6 times of 6, but raised the tier from none only
+        once: the rest were made with a better pickaxe held, and the tier rule had too little evidence to plan)."""
+        import os
+        if not item.endswith("_tier") or os.environ.get("RULE_EFFECT") != "common":
+            return item
+        made = Counter(k for _, c in self.succ.get(a, []) if c.get(item, 0) > 0
+                       for k, d in c.items() if d > 0 and k != item and not k.startswith(SPATIAL)
+                       and not k.endswith(("_tier", "_carried")))
+        return made.most_common(1)[0][0] if made else item
+
     def needs_for(self, a, item):
+        prod = self._as_product(a, item)
+        if prod != item:
+            return self.needs_for(a, prod)
         eff = self.effect_for(a, item)
         if eff is None:
             return None
@@ -232,7 +256,7 @@ class RuleModel:
             # if the way to it goes ahead (note 148: around a wall, the thing is not straight ahead)
             kind = item[len("front_"):]
             need[("path_" + kind + "_ahead") if os.environ.get("MC_ROUTES") == "1" else ("seen_" + kind)] = 1
-        tries = self._tries(a)
+        tries = self._tries(a, item)
         hits = [b for b, c in tries if c.get(item, 0) > 0]
         misses = [b for b, c in tries if c.get(item, 0) <= 0]
         keys = set().union(*hits) if hits else set()
@@ -607,7 +631,10 @@ class RuleModel:
                                           and facts.get(f"mem_{kind}_right", 0))):
                 return [int(right)], f
             return [int(search)], f
-        if item in stack or len(stack) > 10 or budget[0] <= 0:
+        # (with effects read by change, a tier is guarded by its level: getting a stone pickaxe needs stone, which needs
+        # a wooden pickaxe, a lower level of the same tier, not a loop; note 166)
+        key_ = (item, n) if (item.endswith("_tier") and os.environ.get("RULE_EFFECT") == "common") else item
+        if key_ in stack or len(stack) > 10 or budget[0] <= 0:
             return None
         budget[0] -= 1
         options = self._producers(item)
@@ -653,21 +680,24 @@ class RuleModel:
             # reliability among the tries that met its needs (note 146: over all tries, placing a block looked
             # unreliable from the times it was tried with no block in hand, and a chance "step back" won)
             nd = needs(a) or {}
-            tr = [(b, c) for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
-            ok = sum(c.get(item, 0) > 0 for _, c in tr)
+            it_ = self._as_product(a, item)
+            tr = [(b, c) for b, c in self._tries(a, it_) if all(b.get(k, 0) >= v for k, v in nd.items())]
+            ok = sum(c.get(it_, 0) > 0 for _, c in tr)
             return miss + 2.0 * (1.0 - ok / max(1, len(tr)))
         def unrel(a):
             nd = needs(a) or {}
-            tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
-            return 1.0 - sum(c.get(item, 0) > 0 for c in tr) / max(1, len(tr))
+            it_ = self._as_product(a, item)
+            tr = [c for b, c in self._tries(a, it_) if all(b.get(k, 0) >= v for k, v in nd.items())]
+            return 1.0 - sum(c.get(it_, 0) > 0 for c in tr) / max(1, len(tr))
         whole = oc and os.environ.get("RULE_PLAN_COST") == "1"
         if oc and len(options) > 1:
             # a way of making something must have worked at least twice, or half the times its needs were met (note
             # 147: one cobblestone that came during a sneak, a late pickup, made "sneak forward" a cheap way to get it)
             def trusted(a):
                 nd = needs(a) or {}
-                tr = [c for b, c in self._tries(a) if all(b.get(k, 0) >= v for k, v in nd.items())]
-                ok = sum(c.get(item, 0) > 0 for c in tr)
+                it_ = self._as_product(a, item)
+                tr = [c for b, c in self._tries(a, it_) if all(b.get(k, 0) >= v for k, v in nd.items())]
+                ok = sum(c.get(it_, 0) > 0 for c in tr)
                 if os.environ.get("RULE_EFFECT") == "common":
                     # (twice, and at least a fifth of the time: crafting a table "made" a log 3 times in 40, from a late
                     # inventory update, and that plan kept the brain from ever trying to mine a log; note 165)
@@ -694,7 +724,7 @@ class RuleModel:
                     if not missing:
                         break
                     for k, v in missing:
-                        sub = self._achieve(f, k, v, stack + (item,), budget)
+                        sub = self._achieve(f, k, v, stack + (key_,), budget)
                         if sub is None and k.endswith("_tier") and os.environ.get("RULE_EFFECT") == "common":
                             # no way to the tool it needs: make do with the tool at hand, at a cost (note 164: "stone
                             # needs a stone pickaxe", which needs stone, left no plan; trying with a wooden one works,

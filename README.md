@@ -229,6 +229,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 156. [The Phase A gate, first try](notes/163-phase-a-gate-first-try.md): 11/11, 9/11, 6/11 on three seeds; climbing taught by watching; the fight follows a fleeing pig
 157. [The Phase A gate, second try](notes/164-phase-a-gate-second-try.md): 8/11, 8/11, 9/11, steadier; a fresh start each try; making do with the tool at hand
 158. [The Phase A gate, third try](notes/165-phase-a-gate-third-try.md): 10/11, 9/11, 9/11; the start kit arrived during the first action (junk ways to get logs); trust and tool tiers tightened
+159. [The Phase A gate, fourth try](notes/166-phase-a-gate-fourth-try.md): 10/11, 7/11, 10/11; tiers guarded by level and judged by their tools; crafting rehearsed at the end
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
