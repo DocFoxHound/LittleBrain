@@ -64,6 +64,8 @@ def plan(space, goal, moves, limit=6000):
         if target is None:
             return None
         tx, ty, tz = target
+    elif goal[0] == "at":   # to stand at a cell (x, z): exploring (note 172)
+        ax, az = goal[1]
     else:
         y_goal = start[1] + int(goal[1])
 
@@ -71,7 +73,11 @@ def plan(space, goal, moves, limit=6000):
         x, y, z = c
         if goal[0] == "up":
             return y >= y_goal
-        if abs(x - tx) + abs(z - tz) == 1 and ty in (y, y + 1):
+        if goal[0] == "at":
+            return (x, z) == (ax, az)
+        if abs(x - tx) + abs(z - tz) == 1 and y - 1 <= ty <= y + 2:
+            # (from one below the feet to one above the head: all within reach; the top of a stone column seen over a
+            # wall was out of the planner's reach at feet or head only; note 172)
             return (tx - x, tz - z)   # the direction to face
         return False
 
@@ -130,6 +136,26 @@ def plan(space, goal, moves, limit=6000):
                 tie += 1
                 heapq.heappush(q, (cost + w, tie, n, p2, f2, steps + s2))
     return None
+
+
+def explore_target(space, visited, rng, near=4, far=8):
+    """A place to go and look from (note 172): a cell one can stand in, near..far blocks away, not among the places
+    visited lately, preferring the far ones; None if there is none."""
+    sp = Space(space)
+    px, py, pz = space["pos"]
+    x0, y0, z0 = int(math.floor(px)), int(math.floor(py + 0.01)), int(math.floor(pz))
+    options = []
+    for dx in range(-far, far + 1):
+        for dz in range(-far, far + 1):
+            d = math.hypot(dx, dz)
+            c = (x0 + dx, z0 + dz)
+            if near <= d <= far and c not in visited and sp.stand(c[0], y0, c[1]):
+                options.append((d, c))
+    if not options:
+        return None
+    options.sort()
+    far_ = [c for d, c in options if d >= options[-1][0] - 2]
+    return far_[int(rng.integers(len(far_)))]
 
 
 def names(steps):

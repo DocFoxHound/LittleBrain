@@ -408,6 +408,7 @@ def main():
                         on += int(at is not None and abs(at[0] - gx) < 0.12)
                     if first_plan is None and a is not None and getattr(a, "rule_plan", None) is not None:
                         first_plan = [g.action_names[x] for x in a.rule_plan]
+                    g.motor_target = getattr(a, "motor_target", None) if a is not None else None   # (note 172)
                     obs, r, done, info = g.step(act)
                     total += r
                     if not rand:

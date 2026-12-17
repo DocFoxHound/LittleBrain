@@ -610,6 +610,17 @@ class CraftWorld(MinecraftWorld):
             hit = self._ahead(before, FRONT_KINDS + ("cobblestone",))
             if hit is None:
                 hit = self._ahead(before, ("crafting_table", "furnace"))
+            if os.environ.get("MC_SIGHT") == "1" and os.environ.get("MC_MOTOR_TARGET") == "1":
+                # the motor program digs what the brain attends to (note 172), not what the clean sense finds: with
+                # the brain's own vision, mining dug iron the brain had not seen, and "mining gives raw iron" never
+                # came to need iron ore in front
+                tgt = getattr(self, "motor_target", None)
+                hit = None
+                if tgt is not None:
+                    name = self.world.name_at(*tgt)
+                    d_ = math.dist((tgt[0] + 0.5, tgt[2] + 0.5), (before["pos"][0], before["pos"][2]))
+                    if name in FRONT_KINDS + ("cobblestone", "crafting_table", "furnace") and d_ <= 4.5:
+                        hit = (tuple(tgt), name)
             # the right tool for the block (a motor program); without one that can break it, nothing happens in the
             # time of one action (stone and coal need a pickaxe; iron ore a stone or iron one) (note 141)
             inv = before["inventory"]

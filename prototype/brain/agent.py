@@ -818,8 +818,16 @@ class BrainAgent:
                                 del v_[c_]
                     if p_[k_best] > 0.5:
                         seen[k_best] = 1
-                        if dist <= 4.5 and votes.get(k_best, {}).get(c_, 0) >= 1:
+                        if dist <= 4.5 and votes.get(k_best, {}).get(c_, 0) >= 2:
                             near[k_best] = 1
+                # what to act on (note 172): the nearest thing within reach recognised as the kind the goal comes
+                # from, else the nearest recognised one; the motor program (mining) acts on it
+                want = {"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore", "oak_log": "oak_log"}.get(
+                    obs.body.get("goal"))
+                reach_ = [(c[1], tuple(int(v) for v in c[0]), k) for c in cells for k in sro.kinds
+                          if c[1] <= 4.5 and votes.get(k, {}).get(tuple(int(v) for v in c[0]), 0) >= 2]
+                reach_.sort(key=lambda r_: (r_[2] != want, r_[0]))
+                self.motor_target = reach_[0][1] if reach_ else None
                 here = obs.body.get("space", {}).get("pos") if isinstance(obs.body.get("space"), dict) else None
                 yaw = obs.body.get("space", {}).get("yaw") if isinstance(obs.body.get("space"), dict) else None
                 if here is not None and yaw is not None:
@@ -827,11 +835,26 @@ class BrainAgent:
                     import math as _m
                     visible = {tuple(int(v) for v in c[0]) for c in cells}
                     fx, fz = -_m.sin(yaw), -_m.cos(yaw)
+
+                    def seen_through(c, d):
+                        # something visible beyond the place, at about its bearing and height: the line of sight
+                        # passes through it, so it is empty (hidden is not gone: a wall hid the stone's top as the
+                        # brain walked up to it, and it was forgotten; note 172)
+                        b_ = _m.atan2(c[2] + 0.5 - here[2], c[0] + 0.5 - here[0])
+                        for v_ in cells:
+                            vc = v_[0]
+                            if v_[1] <= d + 0.5 or abs(vc[1] - c[1]) > 1:
+                                continue
+                            bv = _m.atan2(vc[2] + 0.5 - here[2], vc[0] + 0.5 - here[0])
+                            if abs((bv - b_ + _m.pi) % (2 * _m.pi) - _m.pi) < _m.radians(8):
+                                return True
+                        return False
                     for k in sro.kinds:
                         for c in list(votes.get(k, {})):
                             dx, dz = c[0] + 0.5 - here[0], c[2] + 0.5 - here[2]
                             d = _m.hypot(dx, dz)
-                            if 1.0 < d < 6.0 and (dx * fx + dz * fz) / d > _m.cos(_m.radians(22)) and c not in visible:
+                            if 1.0 < d < 6.0 and (dx * fx + dz * fz) / d > _m.cos(_m.radians(22)) and c not in visible \
+                                    and seen_through(c, d):
                                 votes[k][c] -= 1
                                 if votes[k][c] <= 0:
                                     del votes[k][c]
@@ -971,9 +994,34 @@ class BrainAgent:
                 looking = plan and plan[0] in scan_ and not any(v for k, v in self.rule_facts.items()
                                                                 if k.startswith("seen_"))
                 self._looked = (getattr(self, "_looked", 0) + 1) if looking else 0
-                if self._looked >= 9 and "jump forward" in (getattr(self, "action_names", None) or ["jump forward"]):
+                sp_ = obs.body.get("space")
+                names_ = _rules_ctx_names(self)
+                if obs.body.get("from_home") or not hasattr(self, "_visited"):
+                    self._visited, self._explore_to = set(), None
+                if isinstance(sp_, dict):
+                    self._visited.add((int(sp_["pos"][0] // 1), int(sp_["pos"][2] // 1)))
+                if any(v for k, v in self.rule_facts.items() if k.startswith("seen_")):
+                    self._explore_to = None
+                if self._looked >= 9:
+                    # (go somewhere else to look from, as animals explore: a place 4-8 blocks off not visited lately,
+                    # walked to by the spatial planner; with walls in the way the stone is seen only from the other
+                    # side; note 172; a jump forward when there is no map)
                     self._looked = 0
-                    plan = [int(os.environ.get("RULE_EXPLORE_MOVE", "3"))] + list(plan[1:])
+                    if isinstance(sp_, dict):
+                        import space_plan
+                        self._explore_to = space_plan.explore_target(sp_, self._visited, self.rng)
+                    if self._explore_to is None:
+                        plan = [int(os.environ.get("RULE_EXPLORE_MOVE", "3"))] + list(plan[1:])
+                if self._explore_to is not None and isinstance(sp_, dict) and names_:
+                    import space_plan
+                    here_ = (int(sp_["pos"][0] // 1), int(sp_["pos"][2] // 1))
+                    steps_ = None if here_ == self._explore_to else space_plan.plan(
+                        sp_, ("at", self._explore_to), {"walk": 1.0, "drop": 1.0, "step_up": 1.5})
+                    first_ = space_plan.first_action(sp_, steps_) if steps_ else None
+                    if first_ in names_:
+                        plan = [names_.index(first_)]
+                    else:
+                        self._explore_to = None
             if stuck and os.environ.get("RULE_EXPLORE_NEEDS") == "1":
                 # exploring when stuck (note 157): try other ways to what the stuck plan's steps need, not whatever
                 # brings something new (it crafted torches and shovels with the stone on its right)

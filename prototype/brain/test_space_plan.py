@@ -74,6 +74,15 @@ def test_up_two_on_flat():
     assert sp.plan(space(s, blocks=0), ("up", 2), dict(walk=1.0, pillar=1.5)) is None
 
 
+def test_go_to_a_cell_and_explore_target():
+    s = room(); s[4, 1:3, 2:7] = True                              # a wall across
+    st = sp.plan(space(s), ("at", (6, 4)), dict(walk=1.0))
+    assert st is not None and sp.names(st).count("forward") >= 4, sp.names(st)
+    rng = np.random.default_rng(0)
+    c = sp.explore_target(space(s), set(), rng, near=2, far=4)
+    assert c is not None and sp.Space(space(s)).stand(c[0], 1, c[1])
+
+
 def test_unknown_target():
     assert sp.plan(space(room()), ("front", "stone"), ALL) is None
 
