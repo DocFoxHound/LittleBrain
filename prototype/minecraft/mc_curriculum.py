@@ -14,6 +14,18 @@ from pathlib import Path
 
 import numpy as np
 
+# The settings Phase A ended with (note 168): MC_PRESET=a turns them all on (anything set by hand wins); the brain's
+# own defaults stay as they were, so its other games and the reference check are unchanged
+PRESETS = {"a": dict(
+    MC_WORLD="craft", RULES="1", GOAL_CODE="1", HELD_CODE="1", SACCADE_READ="learned", GAZE_CODE="1", WM_PLACE="0",
+    BRAIN="vision", LOOK_STEPS="8",
+    RULE_OUTCOMES="1", RULE_SEARCH="1", RULE_APPROACH="1", RULE_GOAL_TRY="0.5", RULE_VARIETY="0.5", RULE_MEMORY="1",
+    RULE_FRUSTRATION="2", RULE_PLAN_FRUSTRATION="1", RULE_TURN_FORGETS="1", RULE_DIVERSE="1", RULE_EFFECT="common",
+    RULE_SPACE="1", MC_SPACE="1", MC_ROUTES="1", MC_FIGHT_FOLLOW="1", MC_STOP_ON_FAIL="0",
+    MC_LESSONS="sandbox,tools,gaps,find,food,terrain,climb,nav,bridge,find,food,terrain,climb,nav,bridge,gaps")}
+for _k, _v in PRESETS.get(os.environ.get("MC_PRESET", ""), {}).items():
+    os.environ.setdefault(_k, _v)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "brain"))
 np.seterr(over="ignore")

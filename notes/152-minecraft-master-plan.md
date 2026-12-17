@@ -92,6 +92,8 @@ a list of known weaknesses (the backlog), and a log.
 | 2026-12-15 | C5 | building and getting around planned from one-step place facts | no model of space | a spatial planner over a map of the place, moves learned (`RULE_SPACE`, `MC_SPACE`) | note 158: suite 3/11 to 6/11; every movement skill at its mark but up two | opt-in; into the next Phase A run |
 | 2026-12-15 | C1, C11 | finding iron and logs, crafting with a held table, down (fifth run) | needs never tested; the failures that tested them pushed out of memory; place facts as needs of mining | varied failure memory; tool tiers; actions on the thing in front need only it; place insurance opt-in | note 159: suite 6/11 to 7/11 | in the sixth run |
 | 2026-12-15 | C8, C4 | gate seeds 9/11 and 6/11 (seed 1: 11/11) | climbing never stumbled on (seed 3); tool tiers on jumping; a hit pig runs out of the fight | climbing demonstrations; tiers only for actions on the thing in front; the fight follows up (`MC_FIGHT_FOLLOW`) | note 163 | gate rerun on three seeds |
+| 2026-12-16 | C1, C11, C14 | gate tries 2-5 (notes 164-167) | frustration carried between tries; circular and noisy tool tiers; the start kit credited to the first action; ways trusted on one success; rare crafts fading | fresh start each try; tiers by level and by their tools; the reset waits for the kit; trust on two successes and a fifth; rehearsal | 10/11 on every seed | **Phase A accepted** (owner), note 168 |
+| open | C4 | hunting pigs that wander | the fight follows up, finding them again does not | (to do) | | |
 | | | | | | | |
 
 ### 3.4 Correction reviews (at every gate)
