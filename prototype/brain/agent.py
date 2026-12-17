@@ -28,6 +28,15 @@ def held_levels(amounts):
     a = np.asarray(amounts, float)
     return np.where(a <= 0, 0, np.where(a <= 2, 1, np.where(a <= 4, 2, 3))).astype(int)
 
+def _rules_ctx_names(agent):
+    """The action names given to the rule model (note 158), or None."""
+    try:
+        import rules as _r
+        return _r._ctx(agent.rules).get("action_names")
+    except Exception:
+        return None
+
+
 class BrainAgent:
     def __init__(self, brain, n_actions, look=20, read=16, act=4, rest=3, temperature=0.02, ach=0.6, seed=0,
                  learn=True, dopamine_gain=1.0, critic="average", critic_lr=0.3):
@@ -760,6 +769,22 @@ class BrainAgent:
                 # in view, and how far: a stand-in for depth)
                 from seeing import patch_features
                 cells, labels = obs.body["sight_cells"], obs.body.get("sight_cell_labels") or []
+                if os.environ.get("VISION_SIGHT_LEARN") == "1" and self.learn:
+                    # learning in play (note 171): what mining the thing faced within reach gave says what it was (a
+                    # stone gives cobblestone, ...): the readout learns from it, with no teacher
+                    prev = getattr(self, "_faced_prev", None)
+                    names_ = _rules_ctx_names(self)
+                    if prev is not None and names_ and getattr(self, "_last_act", None) is not None \
+                            and names_[self._last_act] == "mine":
+                        before_, feat_, cell_ = prev
+                        gave = {"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore", "oak_log": "oak_log"}
+                        got = [kind for item, kind in gave.items()
+                               if self.rule_facts.get(item, 0) > before_.get(item, 0) and kind in sro.kinds]
+                        gone = cell_ not in {tuple(int(v) for v in c[0]) for c in cells}
+                        # (only if the thing faced is gone now: it is the one that broke; note 171)
+                        if len(got) == 1 and gone:
+                            sro.learn(feat_, {k: int(k == got[0]) for k in sro.kinds})
+                            self.sight_taught = getattr(self, "sight_taught", 0) + 1
                 mem = getattr(self, "vis_memory", None)
                 if obs.body.get("from_home") or mem is None:
                     mem = self.vis_memory = {}
@@ -767,8 +792,15 @@ class BrainAgent:
                 votes = getattr(self, "vis_votes", None)
                 if votes is None or obs.body.get("from_home"):
                     votes = self.vis_votes = {}
+                self._faced_prev, faced_off = None, None
                 for i, (cell, dist, sx, sy, sz) in enumerate(cells):   # nearest first
-                    p_ = sro.predict(patch_features(obs.image, sx, sy, sz))
+                    pf_ = patch_features(obs.image, sx, sy, sz)
+                    off = abs(sx - 0.5) + abs(sy - 0.5)
+                    if dist <= 4.5 and off < 0.25 and (faced_off is None or off < faced_off):
+                        # the thing faced within reach, nearest the middle of the view: what a "mine" now would hit
+                        faced_off = off
+                        self._faced_prev = (dict(self.rule_facts), pf_, tuple(int(v) for v in cell))
+                    p_ = sro.predict(pf_)
                     k_best = max(sro.kinds, key=lambda k: p_[k])
                     c_ = tuple(int(v) for v in cell)
                     for k in sro.kinds:
@@ -971,6 +1003,7 @@ class BrainAgent:
                 self.hearing = cochlea.Hearing(self.ear, sound)
         action, retina = self.choose(frames if (frames and self.eye is not None) else obs.image)
         self.pending = action, retina
+        self._last_act = int(action)
         return action
 
     def _gaze_code(self, x):

@@ -234,6 +234,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 161. [Phase A done](notes/168-phase-a-done.md): accepted at 10/11 on every seed; `MC_PRESET=a` holds its settings; the Phase B order of work
 162. [Phase B: seeing for itself](notes/169-phase-b-seeing-for-itself.md): the visual areas cannot yet tell blocks apart; attending to each visible thing (0.99 right), the brain's own memory of places; suite 8/11 with vision, every movement skill passing
 163. [Memory by votes](notes/170-memory-by-votes.md): the brain's memory of places gathers votes over looks; mixed kits with vision 0.60 to 0.75
+164. [Learning to see in play](notes/171-learning-to-see-in-play.md): recognition learns from what mining gives; safe once labelled by the block that broke, but too few examples to help yet
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
