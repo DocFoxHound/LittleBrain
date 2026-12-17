@@ -362,6 +362,71 @@ class CraftWorld(MinecraftWorld):
                 return True
         return False
 
+    SIGHT_REGIONS = ((-25.0, -8.3), (-8.3, 8.3), (8.3, 25.0))   # left, middle, right of facing (degrees, + right)
+
+    def sight(self, st):
+        """Depth by region of the view (note 169), a stand-in for binocular depth: for the left, middle and right of
+        the view (the clean "seen ahead" cone, split in three), the nearest solid block along a fan of lines of sight
+        (floor excluded) within 12 blocks: its cell and distance, not what it is. With it, separately, what the blocks
+        hit in each region are (a teacher's labels: only for learning and for scoring)."""
+        eye_y = st["pos"][1] + 0.01
+        foot = int(math.floor(eye_y))
+        out, labels = [], []
+        for lo, hi in self.SIGHT_REGIONS:
+            best, kinds = None, {}
+            for yaw_off in np.linspace(lo, hi, 4):
+                yaw = st["yaw"] - math.radians(yaw_off)   # (Mineflayer yaw: + turns left)
+                for pitch in (-40, -28, -18, -10, -4, 2, 10):
+                    hit = self.world.crosshair(st["pos"], yaw, math.radians(pitch), reach=12.0)
+                    if hit is None:
+                        continue
+                    (x, y, z), name = hit
+                    if y < foot:   # the floor: nothing standing there along this line
+                        continue
+                    d = math.hypot(x + 0.5 - st["pos"][0], z + 0.5 - st["pos"][2])
+                    if best is None or d < best[1]:
+                        best = ((x, y, z), d)
+                    if name in FRONT_KINDS and (name not in kinds or d < kinds[name][1]):
+                        kinds[name] = ((x, y, z), d)
+            out.append(best)
+            labels.append(kinds)
+        return out, labels
+
+    def sight_cells(self, st, n=8):
+        """What stands in view (note 169), a stand-in for depth: the visible solid cells (not the floor) within 12
+        blocks and +-25 degrees of facing, nearest first: each one's cell, distance, and where it shows in the view
+        (x, y as fractions of width and height, and its apparent size). What each is comes separately (a teacher's
+        label, for learning and scoring only)."""
+        foot = int(math.floor(st["pos"][1] + 0.01))
+        eye = (st["pos"][0], st["pos"][1] + 1.62, st["pos"][2])
+        tv = math.tan(math.radians(self.view.fov) / 2)
+        th = tv * self.view.W / self.view.H
+        seen = {}
+        for yaw_off in np.arange(-25.0, 25.1, 2.5):
+            yaw = st["yaw"] - math.radians(yaw_off)
+            for pitch in (-40, -32, -25, -19, -14, -10, -6, -3, 0, 4, 10):
+                hit = self.world.crosshair(st["pos"], yaw, math.radians(pitch), reach=12.0)
+                if hit is None or hit[0][1] < foot or hit[0] in seen:
+                    continue
+                (x, y, z), name = hit
+                c = (x + 0.5 - eye[0], y + 0.5 - eye[1], z + 0.5 - eye[2])
+                fx, fz = -math.sin(st["yaw"]), -math.cos(st["yaw"])
+                fwd = c[0] * fx + c[2] * fz
+                if fwd <= 0.2:
+                    continue
+                side = c[0] * (-fz) + c[2] * fx   # + to the right
+                pitch_c = math.atan2(c[1], math.hypot(c[0], c[2])) - st["pitch"]
+                sx = 0.5 + (side / fwd) / (2 * th)
+                sy = 0.5 - math.tan(pitch_c) / (2 * tv)
+                dist = math.hypot(c[0], c[2])
+                size = (1.0 / max(fwd, 0.5)) / (2 * tv)   # a block's height as a fraction of the view's
+                if not (0.0 <= sx <= 1.0 and 0.0 <= sy <= 1.0):
+                    continue   # (in the picture only: looking down at a placed block, the stone ahead is out of view)
+                seen[(x, y, z)] = (dist, sx, sy, size, name)
+        cells = sorted(seen.items(), key=lambda kv: kv[1][0])[:n]
+        return ([(cell, d, sx, sy, sz) for cell, (d, sx, sy, sz, _) in cells],
+                [name for _, (_, _, _, _, name) in cells])
+
     def space_map(self, st, f):
         """The map of the place for planning moves (note 158): which cells of the room are solid, from a few blocks
         below the floor to a few above; where the body is and faces; the blocks carried; and where each kind of thing
@@ -432,6 +497,9 @@ class CraftWorld(MinecraftWorld):
             body["from_home"] = 1.0
         if os.environ.get("MC_SPACE") == "1":
             body["space"] = self.space_map(st, f)
+        if os.environ.get("MC_SIGHT") == "1":
+            body["sight"], body["sight_labels"] = self.sight(st)
+            body["sight_cells"], body["sight_cell_labels"] = self.sight_cells(st)
         img = self.view.draw(st["pos"], st["yaw"], st["pitch"]).astype(np.float32)
         return Observation(img, body=body, motion=motion)
 
@@ -494,6 +562,9 @@ class CraftWorld(MinecraftWorld):
                         self.bot.act(ms=120, forward=True, sneak=True)
                     r_ = self.bot.call("place_against", ref=[bx, y - 1, bz], face=[fx_, 0, fz_], item=item)
                     info["placed"] = bool(r_.get("placed"))
+                    if os.environ.get("MC_SIGHT") == "1":
+                        # and look ahead again, as a player does (it was left looking straight down; note 169)
+                        self.bot.call("look_dir", dx=fx_, dz=fz_)
                     if info["placed"]:
                         self.world.apply([[x, y - 1, z, item]])
                 item = None   # (done: not the ordinary placing below)

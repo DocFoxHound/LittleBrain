@@ -738,8 +738,12 @@ class BrainAgent:
                 from seeing import SeenReadout, eye_features
                 feat = eye_features(obs.image)
                 ro = getattr(self.b, "seen_readout", None)
-                if ro is None or set(ro.kinds) != set(kinds):
+                if ro is None or (set(ro.kinds) != set(kinds) and not set(ro.kinds) & set(kinds)):
                     ro = self.b.seen_readout = SeenReadout(len(feat), kinds)
+                # (a trained readout is kept and used for the kinds it knows: with routes on, the facts also have a
+                # furnace, a table and a pig seen, and a fresh untrained readout replaced it, saying 0.5 to everything;
+                # note 169)
+                kinds = [k for k in kinds if k in ro.kinds]
                 pred = ro.predict(feat)
                 truth = {k: self.rule_facts["seen_" + k] for k in kinds}
                 self.seen_log = getattr(self, "seen_log", [])
@@ -749,6 +753,87 @@ class BrainAgent:
                 else:
                     for k in kinds:
                         self.rule_facts["seen_" + k] = int(pred[k] > 0.5)
+            sro = getattr(self.b, "sight_readout", None)
+            if sro is not None and os.environ.get("VISION_SIGHT") == "patch" and obs.body.get("sight_cells") is not None:
+                # attending to each thing in view and recognising it (note 169): what is seen, what is within reach,
+                # and where each kind is, from the brain's own recognition of each visible thing (where things stand
+                # in view, and how far: a stand-in for depth)
+                from seeing import patch_features
+                cells, labels = obs.body["sight_cells"], obs.body.get("sight_cell_labels") or []
+                mem = getattr(self, "vis_memory", None)
+                if obs.body.get("from_home") or mem is None:
+                    mem = self.vis_memory = {}
+                seen, near, log, placed = {k: 0 for k in sro.kinds}, {k: 0 for k in sro.kinds}, {}, set()
+                for i, (cell, dist, sx, sy, sz) in enumerate(cells):   # nearest first
+                    p_ = sro.predict(patch_features(obs.image, sx, sy, sz))
+                    k_best = max(sro.kinds, key=lambda k: p_[k])
+                    for k in sro.kinds:
+                        log[(i, k)] = (round(p_[k], 2), int(i < len(labels) and labels[i] == k))
+                    misses = getattr(self, "vis_misses", None)
+                    if misses is None or obs.body.get("from_home"):
+                        misses = self.vis_misses = {}
+                    for k in list(mem):
+                        # a remembered place in view and not that thing now, three looks running: forgotten (one look
+                        # from the crouch at a trench's edge missed the stone, and it was forgotten mid-bridge; note 169)
+                        if mem[k] == tuple(int(v) for v in cell) and k in sro.kinds:
+                            if p_.get(k, 0) <= 0.5 or k_best != k:
+                                misses[k] = misses.get(k, 0) + 1
+                                if misses[k] >= 3:
+                                    del mem[k]
+                                    misses.pop(k, None)
+                            else:
+                                misses[k] = 0
+                    if p_[k_best] > 0.5:
+                        seen[k_best] = 1
+                        if k_best not in placed:   # the nearest one recognised as this kind
+                            mem[k_best] = tuple(int(v) for v in cell)
+                            placed.add(k_best)
+                        if dist <= 4.5:
+                            near[k_best] = 1
+                self.sight_log = getattr(self, "sight_log", [])
+                self.sight_log.append(log)
+                for k in sro.kinds:
+                    self.rule_facts["seen_" + k] = seen[k]
+                    self.rule_facts["front_" + k] = near[k]
+                    # the routes and remembered directions to these come from the world's clean memory (which saw
+                    # through a pit's walls): gone, the spatial planner uses what the brain itself saw (note 169)
+                    for side in ("ahead", "left", "right", "behind"):
+                        self.rule_facts.pop(f"path_{k}_{side}", None)
+                        self.rule_facts.pop(f"mem_{k}_{side}", None)
+                if isinstance(obs.body.get("space"), dict):
+                    obs.body["space"] = dict(obs.body["space"],
+                                             targets={**{k: v for k, v in obs.body["space"]["targets"].items()
+                                                         if k not in sro.kinds}, **mem})
+            elif sro is not None and os.environ.get("VISION_SIGHT") == "use" and obs.body.get("sight") is not None:
+                # recognition by region of the view, with depth (note 169): what is seen ahead, what is within
+                # reach, and where things are remembered, from the brain's own vision (depth: a stand-in)
+                from seeing import regions_features
+                sight, labels = obs.body["sight"], obs.body.get("sight_labels") or [{}, {}, {}]
+                mem = getattr(self, "vis_memory", None)
+                if obs.body.get("from_home") or mem is None:
+                    mem = self.vis_memory = {}
+                seen, near, log = {k: 0 for k in sro.kinds}, {k: 0 for k in sro.kinds}, {}
+                for reg, feat in enumerate(regions_features(obs.image)):
+                    p_ = sro.predict(feat)
+                    for k in sro.kinds:
+                        log[(reg, k)] = (round(p_[k], 2), int(k in labels[reg]))
+                        if p_[k] > 0.5:
+                            seen[k] = 1
+                            if sight[reg] is not None:
+                                cell, dist = sight[reg]
+                                mem[k] = tuple(int(v) for v in cell)
+                                if dist <= 4.5:
+                                    near[k] = 1
+                self.sight_log = getattr(self, "sight_log", [])
+                self.sight_log.append(log)
+                for k in sro.kinds:
+                    self.rule_facts["seen_" + k] = seen[k]
+                    self.rule_facts["front_" + k] = near[k]
+                if isinstance(obs.body.get("space"), dict):
+                    # the spatial planner's targets from what the brain itself has seen (the world's memory: clean)
+                    obs.body["space"] = dict(obs.body["space"],
+                                             targets={**{k: v for k, v in obs.body["space"]["targets"].items()
+                                                         if k not in sro.kinds}, **mem})
             gro = getattr(self.b, "ground_readout", None)
             if gro is not None and os.environ.get("VISION_GROUND") == "use":
                 # the ground ahead from the brain's own vision (note 151), not the clean sense
@@ -825,6 +910,15 @@ class BrainAgent:
                 self._explore_left -= 1
                 stuck = stuck or getattr(self, "_stuck_plan", None)
                 plan = None
+            if os.environ.get("VISION_SIGHT") == "patch":
+                # looked all round and saw nothing (note 169): go somewhere else and look again, a jump forward (out of
+                # a pit, onto a step); with sight that walls block, a pit hid the stone the clean sense saw through
+                looking = plan and plan[0] in scan_ and not any(v for k, v in self.rule_facts.items()
+                                                                if k.startswith("seen_"))
+                self._looked = (getattr(self, "_looked", 0) + 1) if looking else 0
+                if self._looked >= 9 and "jump forward" in (getattr(self, "action_names", None) or ["jump forward"]):
+                    self._looked = 0
+                    plan = [int(os.environ.get("RULE_EXPLORE_MOVE", "3"))] + list(plan[1:])
             if stuck and os.environ.get("RULE_EXPLORE_NEEDS") == "1":
                 # exploring when stuck (note 157): try other ways to what the stuck plan's steps need, not whatever
                 # brings something new (it crafted torches and shovels with the stone on its right)

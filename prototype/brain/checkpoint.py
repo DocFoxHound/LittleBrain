@@ -20,7 +20,7 @@ _feeds _in_ref _log _posx _quiet _ravg _stats _vbar ablated adapt_rate amygdala_
 cem_base clear_context_steps clock da_base device dopamine_group dormant every food_afferents g
 hold_context homeo_rule homeo_skip homeo_speed homeostasis index kernels kwta last_arousal
 _pmemo last_dopamine lod_frac lod_patience lod_skipped lod_total long_fraction max_scale n_neurons
-n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions attn_template _gaze_code attn_templates current_goal _goal_code _held_code planner_abs planner_place rules seen_readout ground_readout
+n_total parallel_fiber_ltd pos r rng sensory_striatal spec structure tile da_tonic da_tonic_n lod_regions attn_template _gaze_code attn_templates current_goal _goal_code _held_code planner_abs planner_place rules seen_readout ground_readout sight_readout
 """.split())
 # the planners (hippocampal world models) are part of the brain: saved with it (note 135; before, they lived only on the
 # agent and every saved brain lost what it had planned with)

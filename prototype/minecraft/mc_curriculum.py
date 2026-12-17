@@ -428,6 +428,13 @@ def main():
                     info["seeing"] = {"when there": round(float(np.mean(pos)), 2) if pos else None, "n there": len(pos),
                                       "when not": round(float(np.mean(neg)), 2) if neg else None}
                     a.seen_log = []
+                if a is not None and getattr(a, "sight_log", None):
+                    # recognition by region (note 169): right when the thing is in the region, and when it is not
+                    pos = [(p >= 0.5) == bool(tr) for d in a.sight_log for p, tr in d.values() if tr]
+                    neg = [(p >= 0.5) == bool(tr) for d in a.sight_log for p, tr in d.values() if not tr]
+                    info["seeing"] = {"when there": round(float(np.mean(pos)), 2) if pos else None, "n there": len(pos),
+                                      "when not": round(float(np.mean(neg)), 2) if neg else None}
+                    a.sight_log = []
                 if a is not None and getattr(a, "rules", None) is not None:
                     info["rules_known"] = len(a.rules.succ)
                     info["first_plan"] = first_plan
