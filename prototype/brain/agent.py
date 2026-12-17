@@ -764,32 +764,55 @@ class BrainAgent:
                 if obs.body.get("from_home") or mem is None:
                     mem = self.vis_memory = {}
                 seen, near, log, placed = {k: 0 for k in sro.kinds}, {k: 0 for k in sro.kinds}, {}, set()
+                votes = getattr(self, "vis_votes", None)
+                if votes is None or obs.body.get("from_home"):
+                    votes = self.vis_votes = {}
                 for i, (cell, dist, sx, sy, sz) in enumerate(cells):   # nearest first
                     p_ = sro.predict(patch_features(obs.image, sx, sy, sz))
                     k_best = max(sro.kinds, key=lambda k: p_[k])
+                    c_ = tuple(int(v) for v in cell)
                     for k in sro.kinds:
                         log[(i, k)] = (round(p_[k], 2), int(i < len(labels) and labels[i] == k))
-                    misses = getattr(self, "vis_misses", None)
-                    if misses is None or obs.body.get("from_home"):
-                        misses = self.vis_misses = {}
-                    for k in list(mem):
-                        # a remembered place in view and not that thing now, three looks running: forgotten (one look
-                        # from the crouch at a trench's edge missed the stone, and it was forgotten mid-bridge; note 169)
-                        if mem[k] == tuple(int(v) for v in cell) and k in sro.kinds:
-                            if p_.get(k, 0) <= 0.5 or k_best != k:
-                                misses[k] = misses.get(k, 0) + 1
-                                if misses[k] >= 3:
-                                    del mem[k]
-                                    misses.pop(k, None)
-                            else:
-                                misses[k] = 0
+                    # what is where, by votes (note 170): a place gains a vote when it is recognised as a kind and loses
+                    # one when it is in view and not that kind; one wrong look no longer moves the remembered place
+                    # (recognition right 96-98% of looks, but ~8 things a look: a wrong one every few steps)
+                    for k in sro.kinds:
+                        v_ = votes.setdefault(k, {})
+                        if p_[k_best] > 0.5 and k_best == k:
+                            v_[c_] = min(5, v_.get(c_, 0) + 1)
+                        elif c_ in v_:
+                            v_[c_] -= 1
+                            if v_[c_] <= 0:
+                                del v_[c_]
                     if p_[k_best] > 0.5:
                         seen[k_best] = 1
-                        if k_best not in placed:   # the nearest one recognised as this kind
-                            mem[k_best] = tuple(int(v) for v in cell)
-                            placed.add(k_best)
-                        if dist <= 4.5:
+                        if dist <= 4.5 and votes.get(k_best, {}).get(c_, 0) >= 1:
                             near[k_best] = 1
+                here = obs.body.get("space", {}).get("pos") if isinstance(obs.body.get("space"), dict) else None
+                yaw = obs.body.get("space", {}).get("yaw") if isinstance(obs.body.get("space"), dict) else None
+                if here is not None and yaw is not None:
+                    # a place near and in view with nothing there now (mined, or never there): a vote less
+                    import math as _m
+                    visible = {tuple(int(v) for v in c[0]) for c in cells}
+                    fx, fz = -_m.sin(yaw), -_m.cos(yaw)
+                    for k in sro.kinds:
+                        for c in list(votes.get(k, {})):
+                            dx, dz = c[0] + 0.5 - here[0], c[2] + 0.5 - here[2]
+                            d = _m.hypot(dx, dz)
+                            if 1.0 < d < 6.0 and (dx * fx + dz * fz) / d > _m.cos(_m.radians(22)) and c not in visible:
+                                votes[k][c] -= 1
+                                if votes[k][c] <= 0:
+                                    del votes[k][c]
+                for k in sro.kinds:
+                    good = {c: n for c, n in votes.get(k, {}).items() if n >= 2}
+                    if good:
+                        top = max(good.values())
+                        best = [c for c, n in good.items() if n == top]
+                        if here is not None:
+                            best.sort(key=lambda c: (c[0] + 0.5 - here[0]) ** 2 + (c[2] + 0.5 - here[2]) ** 2)
+                        mem[k] = best[0]
+                    elif k in mem and not votes.get(k):
+                        del mem[k]
                 self.sight_log = getattr(self, "sight_log", [])
                 self.sight_log.append(log)
                 for k in sro.kinds:

@@ -233,6 +233,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 160. [The Phase A gate, fifth try](notes/167-phase-a-gate-fifth-try.md): 10/11 on every seed, each one try short of one mark
 161. [Phase A done](notes/168-phase-a-done.md): accepted at 10/11 on every seed; `MC_PRESET=a` holds its settings; the Phase B order of work
 162. [Phase B: seeing for itself](notes/169-phase-b-seeing-for-itself.md): the visual areas cannot yet tell blocks apart; attending to each visible thing (0.99 right), the brain's own memory of places; suite 8/11 with vision, every movement skill passing
+163. [Memory by votes](notes/170-memory-by-votes.md): the brain's memory of places gathers votes over looks; mixed kits with vision 0.60 to 0.75
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌
