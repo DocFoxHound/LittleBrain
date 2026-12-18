@@ -239,6 +239,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 166. [Vision from the start, second try](notes/173-vision-from-the-start-2.md): 6/11, 7/11; look round when nothing is remembered; act on what is seen now; within reach over seen
 167. [A brain that learned with its own eyes](notes/174-learning-with-its-own-eyes.md): vision from the start, 11/11 and 8/11 on the skill suite
 168. [Phase C, the design](notes/175-phase-c-design.md): a generated world beside the training room; water, lava, mobs and night drawn; health, light and mob senses; lessons from a drop to a first night
+169. [A generated world](notes/176-a-generated-world.md): a second local server with a generated world; water, lava, creatures and night drawn in the brain's eye
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

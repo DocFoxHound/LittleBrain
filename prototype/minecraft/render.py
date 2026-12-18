@@ -16,6 +16,8 @@ from PIL import Image
 TEX = Path(os.environ.get("MC_TEXTURES", Path.home() / ".cache/littlebrain-mc/26.1/textures"))
 AIR = {"air", "cave_air", "void_air"}
 NOT_DRAWN = ("short_grass", "tall_grass", "fern", "dandelion", "poppy", "torch", "water", "lava")
+if os.environ.get("MC_DRAW_FLUIDS") == "1":   # water and lava drawn (note 176: the survival world has both)
+    NOT_DRAWN = ("short_grass", "tall_grass", "fern", "dandelion", "poppy", "torch")
 TINT_GRASS = ("grass_block_top", "short_grass", "tall_grass", "fern")
 TINT_FOLIAGE = ("oak_leaves", "birch_leaves", "spruce_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves")
 FACES = {   # block: (top, side, bottom) texture names; anything else uses <block>.png on every face
@@ -23,7 +25,16 @@ FACES = {   # block: (top, side, bottom) texture names; anything else uses <bloc
     "oak_log": ("oak_log_top", "oak_log", "oak_log_top"),
     "crafting_table": ("crafting_table_top", "crafting_table_front", "oak_planks"),
     "furnace": ("furnace_top", "furnace_front", "furnace_top"),
+    "snow_block": ("snow", "snow", "snow"),
+    "water": ("water_still", "water_still", "water_still"),
+    "lava": ("lava_still", "lava_still", "lava_still"),
 }
+WATER_TINT = np.array([0.25, 0.46, 0.89], np.float32)   # the plains biome's water colour
+# creatures as boxes of their colours, stamped into the grid each frame (note 176): (body colour, spot colour)
+MOBS = {"zombie": ((0.30, 0.55, 0.42), (0.20, 0.30, 0.65)), "skeleton": ((0.80, 0.80, 0.78), (0.55, 0.55, 0.55)),
+        "creeper": ((0.35, 0.72, 0.30), (0.10, 0.20, 0.10)), "spider": ((0.22, 0.18, 0.16), (0.65, 0.10, 0.10)),
+        "pig": ((0.94, 0.64, 0.64), (0.85, 0.50, 0.50)), "cow": ((0.35, 0.25, 0.18), (0.90, 0.90, 0.88)),
+        "sheep": ((0.92, 0.92, 0.90), (0.75, 0.70, 0.65)), "chicken": ((0.97, 0.97, 0.97), (0.85, 0.20, 0.15))}
 
 _KERNEL = r'''
 extern "C" __global__ void cast(const unsigned short* grid, int nx, int ny, int nz, float ox, float oy, float oz,
@@ -106,6 +117,20 @@ class Renderer:
         self.palette_ids = {}
         self.out = cp.zeros((height, width, 3), cp.float32)
 
+    def _mob_texture(self, name):
+        key = "mob:" + name
+        if key in self.tex_index:
+            return self.tex_index[key]
+        body, spot = MOBS[name]
+        rng = np.random.default_rng(len(name))
+        img = np.ones((16, 16, 4), np.float32)
+        img[..., :3] = body
+        m = rng.random((16, 16)) < 0.18
+        img[m, :3] = spot
+        self.tex_index[key] = len(self.tex)
+        self.tex.append(img)
+        return self.tex_index[key]
+
     def _texture(self, name):
         if name in self.tex_index:
             return self.tex_index[name]
@@ -115,6 +140,8 @@ class Renderer:
         else:
             img = np.zeros((16, 16, 4), np.float32)
             img[..., 0], img[..., 2], img[..., 3] = 1.0, 1.0, 1.0   # unknown block: magenta
+        if name in ("water_still", "water_flow"):
+            img[..., :3] *= WATER_TINT
         if name in TINT_GRASS:
             img[..., :3] *= self.grass
         elif name in TINT_FOLIAGE:
@@ -134,17 +161,42 @@ class Renderer:
             solid[i] = 1
             top, side, bottom = FACES.get(name, (name, name, name))
             faces[i] = [self._texture(top), self._texture(side), self._texture(bottom)]
+        self.air_ids = {i for i in range(len(pal)) if solid[i] == 0}
+        self.mob_ids = {}
+        for k in MOBS:   # creatures after the blocks in the palette (drawn by stamping, note 176)
+            i = len(faces)
+            faces = np.vstack([faces, [[self._mob_texture(k)] * 3]]).astype(np.int32)   # (the kernel reads int32)
+            solid = np.append(solid, np.uint8(1))
+            self.mob_ids[k] = i
         self.ground_tex = self._texture("grass_block_top")
         self.d_tex = cp.asarray(np.stack(self.tex))
         self.d_faces, self.d_solid = cp.asarray(faces), cp.asarray(solid)
-        self.d_grid = cp.asarray(np.ascontiguousarray(grid["blocks"], np.uint16))
+        self.h_grid = np.ascontiguousarray(grid["blocks"], np.uint16)
+        self.d_grid = cp.asarray(self.h_grid)
         ny, nz, nx = grid["blocks"].shape                           # stored [y, z, x]
         self.dims = (nx, ny, nz)
         self.origin = grid["origin"].astype(np.float32)
         self.ground_y = float(ground_y)
 
-    def draw(self, pos, yaw, pitch, eye_height=1.62):
-        """The first-person view (H, W, 3, values 0-1) from a bot at pos with Mineflayer's yaw and pitch (radians)."""
+    def draw(self, pos, yaw, pitch, eye_height=1.62, entities=None, light=1.0):
+        """The first-person view (H, W, 3, values 0-1) from a bot at pos with Mineflayer's yaw and pitch (radians).
+        `entities`: creatures [{name, pos, h}] drawn as boxes; `light`: the light level, 0-1 (night, note 176)."""
+        stamped = False
+        if entities and getattr(self, "mob_ids", None):
+            g_ = self.h_grid.copy()
+            ox_, oy_, oz_ = self.origin
+            for e_ in entities:
+                k_ = self.mob_ids.get(e_.get("name"))
+                if k_ is None:
+                    continue
+                x_, z_ = int(np.floor(e_["pos"][0])) - int(ox_), int(np.floor(e_["pos"][2])) - int(oz_)
+                y0_ = int(np.floor(e_["pos"][1] + 0.01)) - int(oy_)
+                for y_ in range(y0_, y0_ + max(1, int(np.ceil(e_.get("h", 1) - 0.05)))):
+                    if 0 <= y_ < g_.shape[0] and 0 <= z_ < g_.shape[1] and 0 <= x_ < g_.shape[2] and g_[y_, z_, x_] in self.air_ids:
+                        g_[y_, z_, x_] = k_
+                        stamped = True
+            if stamped:
+                self.d_grid = cp.asarray(g_)
         f = np.array([-np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)], np.float32)
         r = np.cross(f, [0.0, 1.0, 0.0]).astype(np.float32)
         r /= np.linalg.norm(r) + 1e-9
@@ -163,4 +215,7 @@ class Renderer:
                                    f32(r[0]), f32(r[1]), f32(r[2]), f32(u[0]), f32(u[1]), f32(u[2]), f32(th), f32(tv),
                                    np.int32(self.W), np.int32(self.H), f32(self.maxd), f32(self.ground_y),
                                    np.int32(self.ground_tex), self.out))
-        return cp.asnumpy(self.out)
+        if stamped:
+            self.d_grid = cp.asarray(self.h_grid)
+        out = cp.asnumpy(self.out)
+        return out * float(light) if light < 1.0 else out
