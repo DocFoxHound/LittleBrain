@@ -55,6 +55,7 @@ async function handle (m) {
     const p = bot.entity.position
     const out = { pos: [p.x, p.y, p.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, onGround: bot.entity.onGround,
       health: bot.health, food: bot.food, held: bot.heldItem ? bot.heldItem.name : null, inventory: inventory(),
+      time: bot.time ? bot.time.timeOfDay : null, dead: bot.health <= 0,
       changes, entities: animals() }
     changes = []
     return out
