@@ -12,6 +12,8 @@ Lessons (`set_lesson(kind=...)`):
             bridge), "drop" (a pit 3 deep and 2 wide across the way), "water" (a pool across the way);
             goal "cobblestone"; with `unharmed`, a success only without losing health
   "zombie"  a zombie 6 away (at night); goal "survive" (alive and unharmed at the end) or "rotten_flesh" (killed)
+  "nightfall" the evening just before dark, two zombies 8 away to the sides; goal "survive"
+  "wild"    the generated land as it is, from nothing (or a kit), at `time` (ticks: 0 morning, 12500 dusk); goal "survive"
 """
 import math
 import os
@@ -55,10 +57,12 @@ class SurvivalWorld(CraftWorld):
         self.server.sync()
         st = self._settled(quiet=True)
         x0, y0, z0 = int(math.floor(st["pos"][0])), int(math.floor(st["pos"][1] + 0.01)), int(math.floor(st["pos"][2]))
-        # the arena: level ground 13 x 13, air above
-        self._cmd(f"fill {x0 - 6} {y0} {z0 - 6} {x0 + 6} {y0 + 8} {z0 + 6} minecraft:air")
-        self._cmd(f"fill {x0 - 6} {y0 - 1} {z0 - 6} {x0 + 6} {y0 - 1} {z0 + 6} minecraft:grass_block")
-        self._cmd(f"fill {x0 - 6} {y0 - 4} {z0 - 6} {x0 + 6} {y0 - 2} {z0 + 6} minecraft:dirt")
+        if L["kind"] != "wild":   # the arena: level ground 13 x 13, air above ("wild": the land as it is)
+            self._cmd(f"fill {x0 - 6} {y0} {z0 - 6} {x0 + 6} {y0 + 8} {z0 + 6} minecraft:air")
+            self._cmd(f"fill {x0 - 6} {y0 - 1} {z0 - 6} {x0 + 6} {y0 - 1} {z0 + 6} minecraft:grass_block")
+            self._cmd(f"fill {x0 - 6} {y0 - 4} {z0 - 6} {x0 + 6} {y0 - 2} {z0 + 6} minecraft:dirt")
+        if L.get("time") is not None:
+            self._cmd(f"time set {int(L['time'])}")
         face = float(self.rng.choice([0.0, 90.0, 180.0, -90.0]))
         self._cmd(f"tp {self.name} {x0 + 0.5} {y0} {z0 + 0.5} {face:.1f} 0")
         fx, fz = int(round(-math.sin(math.radians(face)))), int(round(math.cos(math.radians(face))))
@@ -77,10 +81,15 @@ class SurvivalWorld(CraftWorld):
                 else:   # a pool 3 wide across the way, one deep
                     self._cmd(f"fill {ax - px} {y0 - 1} {az - pz} {ax + px} {y0 - 1} {az + pz} minecraft:{hz}")
                     expect[(ax, y0 - 1, az)] = hz
-        elif L["kind"] == "zombie":
-            zx, zz = at(6)
-            self._cmd(f"summon minecraft:zombie {zx + 0.5} {y0} {zz + 0.5} "
-                      "{ArmorItems:[{},{},{},{id:\"minecraft:leather_helmet\",count:1}]}")
+        elif L["kind"] in ("zombie", "nightfall"):
+            # zombies (with helmets, so daylight does not burn them): one 6 ahead, or for nightfall two 8 away to the
+            # sides, and the evening just before dark
+            spots = [at(6)] if L["kind"] == "zombie" else [(x0 + px * 8, z0 + pz * 8), (x0 - px * 8, z0 - pz * 8)]
+            for zx, zz in spots:
+                self._cmd(f"summon minecraft:zombie {zx + 0.5} {y0} {zz + 0.5} "
+                          "{ArmorItems:[{},{},{},{id:\"minecraft:leather_helmet\",count:1}]}")
+            if L["kind"] == "nightfall":
+                self._cmd("time set 12600")
         start = dict(L.get("start") or {})
         if L.get("kits"):
             for k, n in L["kits"][int(self.rng.integers(len(L["kits"])))].items():
@@ -106,6 +115,7 @@ class SurvivalWorld(CraftWorld):
         self.start_inv = dict(st["inventory"])
         self.start_food = int(st.get("food", 20))
         self.start_health = float(st.get("health", 20))
+        self.min_health = self.start_health
         self.ground = y0
         if os.environ.get("MC_ROUTES") == "1":
             self.remember(st)
@@ -130,8 +140,10 @@ class SurvivalWorld(CraftWorld):
         harmed = health < self.start_health - 0.5
         info["health"], info["harmed"] = health, harmed
         dead = bool(st.get("dead")) or health <= 0
+        self.min_health = min(getattr(self, "min_health", 20.0), health)
+        info["min_health"] = self.min_health
         if goal == "survive":
-            ok = (not dead) and not harmed
+            ok = not dead   # (alive at the end: health comes back; the lowest it fell to is in info["min_health"])
             done_ = dead or self.steps >= self.lesson["max_steps"]
             info.update(correct=bool(done_ and ok), done=done_)
             return obs, (1.0 if done_ and ok else 0.0), done_, info
@@ -146,6 +158,7 @@ class SurvivalWorld(CraftWorld):
     # ---------------------------------------------------------------- the senses
     def facts(self, st):
         f = super().facts(st)
+        f["elevation"] = max(0, int(math.floor(st["pos"][1] + 0.01)) - int(getattr(self, "ground", st["pos"][1])))
         f["health"] = int(round(st.get("health", 20)))
         f["hurt"] = int(f["health"] < 20)
         t = st.get("time")

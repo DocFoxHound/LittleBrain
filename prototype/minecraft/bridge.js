@@ -190,7 +190,7 @@ async function handle (m) {
     const yaw = bot.entity.yaw
     const fwd = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw))
     const target = bot.nearestEntity(e => {
-      if (e.type !== 'animal' && e.type !== 'passive' && e.type !== 'mob') return false
+      if (e.type !== 'animal' && e.type !== 'passive' && e.type !== 'mob' && e.type !== 'hostile') return false
       const d = e.position.minus(bot.entity.position)
       const flat = Math.hypot(d.x, d.z)
       return flat <= 3.5 && (d.x * fwd.x + d.z * fwd.z) / (flat + 1e-9) >= Math.cos(40 * Math.PI / 180)

@@ -708,6 +708,40 @@ class BrainAgent:
             if os.environ.get("PLAN_PARTS", "0") == "1" and "around" in obs.body:   # what is around (note 135)
                 code = np.concatenate([code, np.asarray(obs.body["around"], np.float32)])
             self.b._held_code = code
+        if obs.body.get("goal") == "survive" and os.environ.get("DRIVES") == "1" and isinstance(obs.body.get("state"), dict):
+            # goals chosen from needs (note 178; backlog C7): a hostile thing within reach, fight it; night and not up
+            # out of reach, get up two blocks (pillaring, a learned move); hungry with food, eat; else nothing to do.
+            # Innate drives, as hunger was (note 144); what keeps the body safe is what is learned
+            s_ = obs.body["state"]
+            kinds_ = ("zombie", "skeleton", "creeper", "spider")
+            hostile = [k for k in kinds_ if s_.get("front_" + k)]
+            seen_h = any(s_.get("seen_" + k) for k in kinds_)
+            hp = s_.get("health", 20)
+            hurt_now = getattr(self, "_last_hp", hp) > hp and not obs.body.get("from_home")
+            self._last_hp = hp
+            obs.body = dict(obs.body)
+            self.drive_act = None
+            if hostile:
+                obs.body["goal"], obs.body["goal_amount"] = "rotten_flesh", None
+            elif hurt_now and not seen_h:
+                # hit by something unseen: turn to face it (an orienting reflex to pain)
+                obs.body["goal"], obs.body["goal_amount"] = "none", None
+                self.drive_act = "turn right"
+            elif (s_.get("night") or seen_h or hurt_now) and s_.get("elevation", 0) < 2:
+                obs.body["goal"], obs.body["goal_amount"] = "elevation", 2
+            elif s_.get("night") or s_.get("elevation", 0) >= 2:
+                # safe up there, or night: stay and keep watch (wandering, it stepped off its pillar)
+                obs.body["goal"], obs.body["goal_amount"] = "none", None
+                self.drive_act = "turn left a little"
+            elif s_.get("hungry") and s_.get("food_carried"):
+                obs.body["goal"], obs.body["goal_amount"] = "food_level", None
+            elif s_.get("blocks_carried", 0) < 6:
+                # daytime: get ready for the night, blocks to climb out of reach (from nothing: a tree, a pickaxe,
+                # stone; note 178)
+                obs.body["goal"], obs.body["goal_amount"] = "cobblestone", None
+            else:
+                obs.body["goal"], obs.body["goal_amount"] = "none", None
+            self.drive = obs.body["goal"] if self.drive_act is None else self.drive_act
         goal = obs.body.get("goal")
         if goal is not None:   # the current goal, held as the prefrontal cortex holds it (note 133)
             self.b.current_goal = str(goal)
@@ -1040,6 +1074,9 @@ class BrainAgent:
                             pull[a_] = float(os.environ.get("RULE_GOAL_TRY", "0.5"))
                 if pull.any():
                     bonus = pull
+            names_d = _rules_ctx_names(self)
+            if getattr(self, "drive_act", None) and names_d and self.drive_act in names_d:
+                plan = [names_d.index(self.drive_act)]   # (a drive's own act: stay and watch, turn to a hit; note 178)
             if plan:
                 bonus = bonus * 0.0
                 bonus[plan[0]] += float(os.environ.get("RULE_GAIN", "2.0"))
