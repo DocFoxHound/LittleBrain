@@ -94,6 +94,7 @@ a list of known weaknesses (the backlog), and a log.
 | 2026-12-15 | C8, C4 | gate seeds 9/11 and 6/11 (seed 1: 11/11) | climbing never stumbled on (seed 3); tool tiers on jumping; a hit pig runs out of the fight | climbing demonstrations; tiers only for actions on the thing in front; the fight follows up (`MC_FIGHT_FOLLOW`) | note 163 | gate rerun on three seeds |
 | 2026-12-16 | C1, C11, C14 | gate tries 2-5 (notes 164-167) | frustration carried between tries; circular and noisy tool tiers; the start kit credited to the first action; ways trusted on one success; rare crafts fading | fresh start each try; tiers by level and by their tools; the reset waits for the kit; trust on two successes and a fifth; rehearsal | 10/11 on every seed | **Phase A accepted** (owner), note 168 |
 | open | C4 | hunting pigs that wander | the fight follows up, finding them again does not | (to do) | | |
+| 2026-12-18 | C10, C9 | Phase B: senses from vision (notes 169-174) | recognition by region confused obstacles with targets; memory moved by single misses; mining dug what the clean sense found; walls hid what the clean sense saw through | recognising each visible thing; memory by votes; acting on what the brain sees; exploring; looking when nothing is remembered | vision from the start: 11/11 and 8/11 | gate met on one seed, near on the other; visual-area recognition still open (C9) |
 | | | | | | | |
 
 ### 3.4 Correction reviews (at every gate)
