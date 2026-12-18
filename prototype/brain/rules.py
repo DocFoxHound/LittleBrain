@@ -354,6 +354,14 @@ class RuleModel:
                 # pickaxe from logs had no plan); present in every success, one failure is enough
                 break
             need[best] = always.pop(best)
+        if os.environ.get("RULE_EFFECT") == "common" and hits:
+            # seen, where every success had it within reach too: within reach (note 173: with the brain's own vision
+            # both come together, the learner took "iron ore seen" for mining raw iron, and the plan mined from afar)
+            for k in [k for k in need if k.startswith("seen_")]:
+                fk = "front_" + k[len("seen_"):]
+                if fk not in need and sum(b.get(fk, 0) > 0 for b in hits) >= 0.9 * len(hits):
+                    del need[k]
+                    need[fk] = 1
         acts_on_front = os.environ.get("RULE_EFFECT") == "common" and any(k.startswith("front_") for k in need)
         if os.environ.get("RULE_PLACE_INSURE") == "1" and not item.startswith(SPATIAL) and len(hits) >= 5 \
                 and not acts_on_front:
@@ -602,6 +610,16 @@ class RuleModel:
             got = self._achieve_space(facts, item, n)
             if got is not None:
                 return got
+            space_ = _ctx(self).get("space")
+            if (item.startswith("front_") and isinstance(space_, dict) and os.environ.get("RULE_SPACE") == "1"
+                    and item[len("front_"):] not in (space_.get("targets") or {})
+                    and os.environ.get("RULE_SEARCH_ACTION") is not None):
+                # nothing of that kind seen or remembered: look round for it (note 173: a brain that learned with its
+                # own vision had no routes for these kinds, its "walk up to it" never trusted, and no plan at all, so
+                # it never even looked round)
+                f = {k: (0 if k.startswith("front_") else v) for k, v in facts.items()}
+                f[item] = 1
+                return [int(os.environ["RULE_SEARCH_ACTION"])], f
         search = os.environ.get("RULE_SEARCH_ACTION")
         if (search is not None and item.startswith("front_") and os.environ.get("RULE_APPROACH") == "1"
                 and ("seen_" + item[len("front_"):]) in facts):

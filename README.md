@@ -236,6 +236,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 163. [Memory by votes](notes/170-memory-by-votes.md): the brain's memory of places gathers votes over looks; mixed kits with vision 0.60 to 0.75
 164. [Learning to see in play](notes/171-learning-to-see-in-play.md): recognition learns from what mining gives; safe once labelled by the block that broke, but too few examples to help yet
 165. [Vision from the start](notes/172-vision-from-the-start.md): a curriculum with its own vision gave 6-7/11; mining now acts on what the brain sees; hidden is not gone; exploring for what walls hide
+166. [Vision from the start, second try](notes/173-vision-from-the-start-2.md): 6/11, 7/11; look round when nothing is remembered; act on what is seen now; within reach over seen
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

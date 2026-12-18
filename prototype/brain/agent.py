@@ -792,6 +792,7 @@ class BrainAgent:
                 votes = getattr(self, "vis_votes", None)
                 if votes is None or obs.body.get("from_home"):
                     votes = self.vis_votes = {}
+                now_ = []
                 self._faced_prev, faced_off = None, None
                 for i, (cell, dist, sx, sy, sz) in enumerate(cells):   # nearest first
                     pf_ = patch_features(obs.image, sx, sy, sz)
@@ -818,14 +819,16 @@ class BrainAgent:
                                 del v_[c_]
                     if p_[k_best] > 0.5:
                         seen[k_best] = 1
-                        if dist <= 4.5 and votes.get(k_best, {}).get(c_, 0) >= 2:
+                        if dist <= 4.5:   # (what is recognised now and within reach: acting needs no votes, note 173)
                             near[k_best] = 1
+                            now_.append((dist, c_, k_best))
                 # what to act on (note 172): the nearest thing within reach recognised as the kind the goal comes
                 # from, else the nearest recognised one; the motor program (mining) acts on it
                 want = {"cobblestone": "stone", "coal": "coal_ore", "raw_iron": "iron_ore", "oak_log": "oak_log"}.get(
                     obs.body.get("goal"))
-                reach_ = [(c[1], tuple(int(v) for v in c[0]), k) for c in cells for k in sro.kinds
-                          if c[1] <= 4.5 and votes.get(k, {}).get(tuple(int(v) for v in c[0]), 0) >= 2]
+                # (what is recognised now: a block seen for the first time was no target, the first "mine" of every try
+                # did nothing, and a brain learning with its own vision never got a log; note 173)
+                reach_ = [(d_, c_, k_) for d_, c_, k_ in now_]
                 reach_.sort(key=lambda r_: (r_[2] != want, r_[0]))
                 self.motor_target = reach_[0][1] if reach_ else None
                 here = obs.body.get("space", {}).get("pos") if isinstance(obs.body.get("space"), dict) else None
