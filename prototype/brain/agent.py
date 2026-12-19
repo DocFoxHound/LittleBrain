@@ -727,9 +727,10 @@ class BrainAgent:
                 # hit by something unseen: turn to face it (an orienting reflex to pain)
                 obs.body["goal"], obs.body["goal_amount"] = "none", None
                 self.drive_act = "turn right"
-            elif (s_.get("night") or seen_h or hurt_now) and s_.get("elevation", 0) < 2:
-                obs.body["goal"], obs.body["goal_amount"] = "elevation", 2
-            elif s_.get("night") or s_.get("elevation", 0) >= 2:
+            elif (s_.get("night") or seen_h or hurt_now) and not s_.get("perched", s_.get("elevation", 0) >= 2):
+                # (two up from where it stands, by pillaring, until perched: no place round it to stand on; note 179)
+                obs.body["goal"], obs.body["goal_amount"] = "elevation", s_.get("elevation", 0) + 2
+            elif s_.get("night") or s_.get("perched", s_.get("elevation", 0) >= 2):
                 # safe up there, or night: stay and keep watch (wandering, it stepped off its pillar)
                 obs.body["goal"], obs.body["goal_amount"] = "none", None
                 self.drive_act = "turn left a little"

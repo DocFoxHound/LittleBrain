@@ -9,7 +9,7 @@ from celltypes import CellType
 from federation import Brain, Group, Pooled, Spec, Synaptic, T
 from neuron import NeuronType
 from rules import RuleModel
-from seeing import SeenReadout
+from seeing import SeenReadout, TwoLayerReadout
 from world_model import TabularModel, WorldModel
 
 SCHEMA = {cls: {f.name for f in fields(cls)} for cls in (NeuronType, CellType, Group, Pooled, Spec, Synaptic)}
@@ -28,6 +28,7 @@ SCHEMA[WorldModel] = set("""
 n k gamma lr replay n_out O V_out want rewarded counts curiosity novel_sim curiosity_fade T R E v memory mem_size rng tried
 """.split())
 SCHEMA[SeenReadout] = set("kinds w mu sd n lr l2".split())
+SCHEMA[TwoLayerReadout] = set("kinds w1 b1 w2 b2 mu sd wpos lr l2 n".split())
 SCHEMA[RuleModel] = set("k succ fail extra tries wins tried_in".split())
 SCHEMA[TabularModel] = set("n k gamma lr backups n_out want rewarded T R E N v pred rng goal _views".split())
 SCHEMA[SynapseBank] = set("""

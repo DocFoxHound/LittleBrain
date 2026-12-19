@@ -242,6 +242,7 @@ learned. Order: (1) make the brain learn, measured honestly; (2) game interface 
 169. [A generated world](notes/176-a-generated-world.md): a second local server with a generated world; water, lava, creatures and night drawn in the brain's eye
 170. [The survival world](notes/177-the-survival-world.md): the crafting body in a generated world; health, night and hostile creature senses; fetch and zombie lessons
 171. [Drives](notes/178-drives.md): goals chosen from needs (fight, climb out of reach at night or when threatened, keep watch, eat, gather blocks by day); nightfall 3/3 alive
+172. [Seeing in the wild](notes/179-seeing-in-the-wild.md): the perched sense; recognition retrained on the generated world with a hidden layer; the first day from nothing got as far as a crafting table
 38. [Reading list](reading-list.md)
 
 ## Parked for later 📌

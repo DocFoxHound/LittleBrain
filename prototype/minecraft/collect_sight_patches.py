@@ -16,7 +16,19 @@ lessons = [L for L in mc._ALL if L["name"] in ("stone anywhere, out of reach", "
 lessons += [L for L in mc.BRIDGE if "junk" in L["name"]]
 moves = [ACTIONS.index(a) for a in ("turn left", "turn right", "turn left a little", "turn right a little", "forward",
                                      "forward", "sneak forward", "step back")]
-s = Server(); g = CraftWorld(s, seed=seed)
+import os
+if os.environ.get("MC_WORLD") == "survival":   # patches from the generated world (note 179): its grass hills, trees,
+    # snow and stone, which the room never showed
+    from mc_survival import SurvivalWorld
+    lessons = [dict(name="wild", kind="wild", goal="survive", time=1000, max_steps=40)] * 3 + [
+        dict(name="fetch", kind="fetch", goal="cobblestone", max_steps=40)]
+    if os.environ.get("MC_SPOT"):   # near a place (a forest: trees as they grow, note 179)
+        cx_, cz_ = (int(v) for v in os.environ["MC_SPOT"].split(","))
+        lessons = [dict(name="wild", kind="wild", goal="survive", time=1000, max_steps=40,
+                        spot=(cx_ + int(rng.integers(-40, 40)), cz_ + int(rng.integers(-40, 40)))) for _ in range(400)]
+    s = Server(); g = SurvivalWorld(s, seed=seed)
+else:
+    s = Server(); g = CraftWorld(s, seed=seed)
 F, Y, Dd, views = [], [], [], 0
 t0 = time.time()
 try:
@@ -29,7 +41,7 @@ try:
         g.set_lesson(**{k: v for k, v in Le.items() if k not in ("name", "cap", "goals", "goal", "demo", "mark", "each")},
                      goal=str(goals[rng.integers(len(goals))]))
         obs = g.reset()
-        for _ in range(12):
+        for _ in range(12 if os.environ.get("MC_WORLD") != "survival" else 24):
             cells, names = g.sight_cells(g.last)
             for (cell, d, sx, sy, sz), name in zip(cells, names):
                 F.append(patch_features(obs.image, sx, sy, sz)); Y.append([int(name == k) for k in FRONT_KINDS]); Dd.append(d)

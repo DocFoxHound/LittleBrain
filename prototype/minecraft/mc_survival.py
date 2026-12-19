@@ -161,6 +161,14 @@ class SurvivalWorld(CraftWorld):
         f["elevation"] = max(0, int(math.floor(st["pos"][1] + 0.01)) - int(getattr(self, "ground", st["pos"][1])))
         f["health"] = int(round(st.get("health", 20)))
         f["hurt"] = int(f["health"] < 20)
+        # perched: no place a creature could stand within a step round the bot (on a pillar), so nothing walks up
+        # to it (note 179: "two blocks up" from where it began was a hillside in the wild)
+        bx, bz = int(math.floor(st["pos"][0])), int(math.floor(st["pos"][2]))
+        by = int(math.floor(st["pos"][1] + 0.01))
+        solid_ = lambda x, y, z: self.world.name_at(x, y, z) not in NOT_GROUND
+        stand_ = lambda x, y, z: solid_(x, y - 1, z) and not solid_(x, y, z) and not solid_(x, y + 1, z)
+        f["perched"] = int(solid_(bx, by - 1, bz) and not any(
+            stand_(bx + dx, by + dy, bz + dz) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)) for dy in (-2, -1, 0, 1)))
         t = st.get("time")
         f["night"] = int(t is not None and 13000 <= t <= 23000)
         for k in HOSTILE:   # (clean senses for now, as the pig's were: recognition comes with the creatures' patches)

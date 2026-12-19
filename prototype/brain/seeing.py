@@ -153,3 +153,57 @@ class SeenReadout:
                 continue
             p = 1.0 / (1.0 + np.exp(-np.clip(self.w[k] @ x, -30, 30)))
             self.w[k] += self.lr * ((float(teacher[k]) - p) * x - self.l2 * self.w[k]) / len(x)
+
+
+class TwoLayerReadout:
+    """Recognition with a hidden layer (note 179): 64 units between the features and the kinds, as cells in IT combine
+    simpler features; the linear readout confused grass hills with logs and stone in the generated world (5-7% wrong
+    on things that were none of them). Same use as SeenReadout: `predict(feat)` -> {kind: p}, `learn`, `fit`."""
+
+    def __init__(self, n_features, kinds, hidden=64, lr=0.05, l2=1e-4, seed=0):
+        rng = np.random.default_rng(seed)
+        self.kinds = list(kinds)
+        self.w1 = rng.normal(0, 0.2, (n_features, hidden)).astype(np.float32)
+        self.b1 = np.zeros(hidden, np.float32)
+        self.w2 = rng.normal(0, 0.2, (hidden, len(self.kinds))).astype(np.float32)
+        self.b2 = np.zeros(len(self.kinds), np.float32)
+        self.mu = np.zeros(n_features, np.float32)
+        self.sd = np.ones(n_features, np.float32)
+        self.wpos = np.ones(len(self.kinds), np.float32)
+        self.lr, self.l2, self.n = lr, l2, 0
+
+    def _forward(self, X):
+        h = np.maximum(0, ((X - self.mu) / self.sd) @ self.w1 + self.b1)
+        return h, 1.0 / (1.0 + np.exp(-np.clip(h @ self.w2 + self.b2, -30, 30)))
+
+    def predict(self, feat):
+        _, p = self._forward(np.asarray(feat, np.float32)[None])
+        return {k: float(p[0, i]) for i, k in enumerate(self.kinds)}
+
+    def _step(self, X, Y):
+        h, p = self._forward(X)
+        g2 = (1 + (self.wpos - 1) * Y) * (p - Y) / len(X)
+        gh = g2 @ self.w2.T * (h > 0)
+        x = (X - self.mu) / self.sd
+        for P_, G in ((self.w1, x.T @ gh), (self.b1, gh.sum(0)), (self.w2, h.T @ g2), (self.b2, g2.sum(0))):
+            P_ -= self.lr * (G + self.l2 * P_)
+
+    def fit(self, F, Y, epochs=120, batch=256, seed=0):
+        """Offline, from labelled patches (the rare kinds weighted up by the square root of how rare they are)."""
+        F, Y = np.asarray(F, np.float32), np.asarray(Y, np.float32)
+        self.mu, self.sd = F.mean(0), F.std(0) + 1e-6
+        pos = Y.mean(0)
+        self.wpos = (np.clip((1 - pos) / np.maximum(pos, 1e-4), 1, 50) ** 0.5).astype(np.float32)
+        rng = np.random.default_rng(seed)
+        for _ in range(epochs):
+            idx = rng.permutation(len(F))
+            for s in range(0, len(F), batch):
+                j = idx[s:s + batch]
+                self._step(F[j], Y[j])
+        self.n = len(F)
+
+    def learn(self, feat, teacher):
+        """One example in play."""
+        y = np.array([[float(teacher.get(k, 0)) for k in self.kinds]], np.float32)
+        self._step(np.asarray(feat, np.float32)[None], y)
+        self.n += 1
